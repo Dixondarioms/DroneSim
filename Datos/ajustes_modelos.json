@@ -18,5 +18,80 @@
  "d_6677d02d66": {
   "omitir": true,
   "nota": "Quadcopter DJI Matrice 300 RTK: viene sobre su maleta"
+ },
+ "d_fca57e5127": {
+  "giro": 90
+ },
+ "d_d948c3527d": {
+  "giro": 180
+ },
+ "d_af7b7cdb9f": {
+  "giro": 90
+ },
+ "d_519052b76c": {
+  "giro": 90
+ },
+ "d_25c8c17704": {
+  "giro": 90
+ },
+ "d_5c878dbad3": {
+  "giro": -90
+ },
+ "d_eff549610f": {
+  "giro": -90
+ },
+ "d_4e9673d4f3": {
+  "giro": 90
+ },
+ "d_ffca525255": {
+  "giro": 90
+ },
+ "d_28828d1491": {
+  "giro": 180
+ },
+ "d_31c6982ed4": {
+  "giro": -90
+ },
+ "d_8f12f601ef": {
+  "giro": 180
+ },
+ "d_55343ed2d2": {
+  "giro": 180
+ },
+ "d_9820cfa9d1": {
+  "giro": 180
+ },
+ "d_bfc7a02b26": {
+  "giro": -90
+ },
+ "d_10b7f80a14": {
+  "giro": 180
+ },
+ "d_7aabfa6465": {
+  "giro": 90
+ },
+ "d_679748d2e7": {
+  "giro": 90
+ },
+ "d_38b131a719": {
+  "giro": 180
+ },
+ "d_e646ec35be": {
+  "giro": 180
+ },
+ "d_feb3e340d8": {
+  "giro": 180
+ },
+ "d_fabe963feb": {
+  "omitir": true,
+  "nota": "MQ-9: el modelo viene de pie (eje vertical), hay otros tres MQ-9"
+ },
+ "d_134ac341bb": {
+  "omitir": true,
+  "nota": "Switchblade 300: el modelo viene de pie, dentro del tubo"
+ },
+ "d_8d5fa8ab10": {
+  "omitir": true,
+  "nota": "X-47B: trae una pieza suelta fuera del avión"
  }
 }

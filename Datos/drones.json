@@ -7,8 +7,8 @@
   "autor": "yusufes",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_5c878dbad3/SM_d_5c878dbad3",
-  "largo_m": 20.0,
-  "ancho_m": 12.386,
+  "largo_m": 12.386,
+  "ancho_m": 20.0,
   "alto_m": 4.527
  },
  {
@@ -72,18 +72,6 @@
   "alto_m": 3.534
  },
  {
-  "clave": "d_fabe963feb",
-  "nombre": "MQ-9",
-  "categoria": "Militares - MALE y HALE (ala fija, larga autonomia)",
-  "tipo": "male",
-  "autor": "IProZenoN",
-  "licencia": "CC BY 4.0",
-  "malla": "/Game/Drones/d_fabe963feb/SM_d_fabe963feb",
-  "largo_m": 4.012,
-  "ancho_m": 20.0,
-  "alto_m": 12.433
- },
- {
   "clave": "d_eff549610f",
   "nombre": "MQ-9 Reaper",
   "categoria": "Militares - MALE y HALE (ala fija, larga autonomia)",
@@ -91,8 +79,8 @@
   "autor": "TVHowell",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_eff549610f/SM_d_eff549610f",
-  "largo_m": 20.0,
-  "ancho_m": 8.696,
+  "largo_m": 8.696,
+  "ancho_m": 20.0,
   "alto_m": 2.484
  },
  {
@@ -103,8 +91,8 @@
   "autor": "Neakster",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_4e9673d4f3/SM_d_4e9673d4f3",
-  "largo_m": 20.0,
-  "ancho_m": 9.532,
+  "largo_m": 9.532,
+  "ancho_m": 20.0,
   "alto_m": 3.088
  },
  {
@@ -175,8 +163,8 @@
   "autor": "Viktor.Zhuravlev",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_fca57e5127/SM_d_fca57e5127",
-  "largo_m": 3.0,
-  "ancho_m": 1.96,
+  "largo_m": 1.96,
+  "ancho_m": 3.0,
   "alto_m": 0.314
  },
  {
@@ -271,8 +259,8 @@
   "autor": "Viktor.Zhuravlev",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_519052b76c/SM_d_519052b76c",
-  "largo_m": 3.2,
-  "ancho_m": 0.855,
+  "largo_m": 0.855,
+  "ancho_m": 3.2,
   "alto_m": 0.461
  },
  {
@@ -295,8 +283,8 @@
   "autor": "Viktor.Zhuravlev",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_25c8c17704/SM_d_25c8c17704",
-  "largo_m": 1.8,
-  "ancho_m": 1.112,
+  "largo_m": 1.112,
+  "ancho_m": 1.8,
   "alto_m": 0.157
  },
  {
@@ -307,8 +295,8 @@
   "autor": "metingulgez",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_7aabfa6465/SM_d_7aabfa6465",
-  "largo_m": 12.5,
-  "ancho_m": 12.448,
+  "largo_m": 12.448,
+  "ancho_m": 12.5,
   "alto_m": 2.921
  },
  {
@@ -319,8 +307,8 @@
   "autor": "WarlordX",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_679748d2e7/SM_d_679748d2e7",
-  "largo_m": 10.255,
-  "ancho_m": 14.7,
+  "largo_m": 14.7,
+  "ancho_m": 10.255,
   "alto_m": 4.557
  },
  {
@@ -384,18 +372,6 @@
   "alto_m": 3.035
  },
  {
-  "clave": "d_8d5fa8ab10",
-  "nombre": "Northrop Grumman X-47B",
-  "categoria": "Militares - Furtivos, a reaccion y blancos aereos",
-  "tipo": "reaccion",
-  "autor": "yakudami",
-  "licencia": "CC BY 4.0",
-  "malla": "/Game/Drones/d_8d5fa8ab10/SM_d_8d5fa8ab10",
-  "largo_m": 13.028,
-  "ancho_m": 18.9,
-  "alto_m": 3.666
- },
- {
   "clave": "d_af7b7cdb9f",
   "nombre": "QinetiQ Banshee Flight Military Drone",
   "categoria": "Militares - Furtivos, a reaccion y blancos aereos",
@@ -403,8 +379,8 @@
   "autor": "MirzaArrafiERV_45",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_af7b7cdb9f/SM_d_af7b7cdb9f",
-  "largo_m": 2.623,
-  "ancho_m": 2.9,
+  "largo_m": 2.9,
+  "ancho_m": 2.623,
   "alto_m": 0.809
  },
  {
@@ -439,8 +415,8 @@
   "autor": "the_best_models_here",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_ffca525255/SM_d_ffca525255",
-  "largo_m": 6.7,
-  "ancho_m": 4.642,
+  "largo_m": 4.642,
+  "ancho_m": 6.7,
   "alto_m": 1.552
  },
  {
@@ -463,8 +439,8 @@
   "autor": "the_best_models_here",
   "licencia": "CC BY 4.0",
   "malla": "/Game/Drones/d_31c6982ed4/SM_d_31c6982ed4",
-  "largo_m": 6.0,
-  "ancho_m": 3.849,
+  "largo_m": 3.849,
+  "ancho_m": 6.0,
   "alto_m": 0.811
  },
  {
@@ -535,8 +511,8 @@
   "autor": "hwerke",
   "licencia": "CC BY-NC-ND 4.0",
   "malla": "/Game/Drones/d_bfc7a02b26/SM_d_bfc7a02b26",
-  "largo_m": 2.726,
-  "ancho_m": 3.5,
+  "largo_m": 3.5,
+  "ancho_m": 2.726,
   "alto_m": 1.661
  },
  {
@@ -550,18 +526,6 @@
   "largo_m": 3.5,
   "ancho_m": 2.421,
   "alto_m": 0.543
- },
- {
-  "clave": "d_134ac341bb",
-  "nombre": "Switchblade 300 Kamikaze Drone",
-  "categoria": "Militares - Municiones merodeadoras (kamikaze)",
-  "tipo": "merodeador",
-  "autor": "emeremnd",
-  "licencia": "CC BY 4.0",
-  "malla": "/Game/Drones/d_134ac341bb/SM_d_134ac341bb",
-  "largo_m": 0.69,
-  "ancho_m": 0.639,
-  "alto_m": 0.959
  },
  {
   "clave": "d_3f681c0717",
