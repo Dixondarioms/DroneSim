@@ -98,6 +98,14 @@ bool FDSEnlace::Interpretar(const FString& Json, FDSMuestra& M)
 	O->TryGetStringField(TEXT("tipo"), M.Tipo);
 	M.VelAire = Numero(O, TEXT("vel_aire"), 0.0);
 	M.VObj = Numero(O, TEXT("v_obj"), 0.0);
+	O->TryGetBoolField(TEXT("cohete"), M.bCohete);
+	const TArray<TSharedPtr<FJsonValue>>* Rampa = nullptr;
+	if (O->TryGetArrayField(TEXT("rampa"), Rampa) && Rampa->Num() >= 3)
+	{
+		M.RampaAngulo = (*Rampa)[0]->AsNumber();
+		M.RampaLargoM = (*Rampa)[1]->AsNumber();
+		M.RampaAltoM = (*Rampa)[2]->AsNumber();
+	}
 	O->TryGetStringField(TEXT("aviso"), M.Aviso);
 	O->TryGetStringField(TEXT("ej"), M.Ej);
 	O->TryGetStringField(TEXT("linea"), M.Linea);

@@ -39,6 +39,21 @@ TAMANOS = [  # (texto en el nombre, metros del lado horizontal más largo); gana
     ("agricultur", 2.20), ("dronecoria", 1.60), ("delivery", 1.40), ("epdd", 1.20), ("babayaga", 2.00), ("vampire", 2.00),
     ("octopus", 1.20), ("metis", 0.60), ("sting", 0.45), ("moz7", 0.42), ("racing", 0.30), ("fpv", 0.35),
 ]
+# Cómo sale cada ala fija (texto en el nombre, lanzamiento); el resto, según su tipo: los tácticos pequeños y los
+# merodeadores por catapulta, los grandes y los de reacción por la pista. "cohete": rampa con cohete de arranque que
+# se desprende; "carro": rueda por la pista sobre un carro que se queda atrás; "mano": lanzado a mano.
+LANZAMIENTOS = [("shahed", "cohete"), ("geranium", "cohete"), ("harop", "cohete"), ("harpy", "cohete"), ("fp-1", "cohete"),
+                ("jindivik", "carro"), ("raven", "mano"), ("pioneer", "pista"), ("baykar k2", "pista"), ("an-196", "pista")]
+
+
+def lanzamiento_de(m, tipo):
+    n = m["nombre"].lower()
+    for texto, l in LANZAMIENTOS:
+        if texto in n:
+            return l
+    return {"ala": "catapulta", "merodeador": "catapulta", "male": "pista", "reaccion": "pista"}.get(tipo, "")
+
+
 POR_CATEGORIA = {"01": 15.0, "02": 2.5, "03": 12.0, "04": 2.5, "05": 0.40, "06": 3.0, "11": 0.40, "12": 0.30, "13": 1.10, "14": 0.40}
 
 
@@ -113,6 +128,7 @@ def main():
             continue
         lista.append({"clave": clave, "nombre": aj.get("nombre", m["nombre"].strip("\u200b ").strip()), "categoria": m["categoria"][3:],
                       "tipo": aj.get("tipo", tipo_de(m)),
+                      "lanzamiento": aj.get("lanzamiento", lanzamiento_de(m, aj.get("tipo", tipo_de(m)))),
                       "autor": m["autor"], "licencia": m["licencia"], "malla": f"/Game/Drones/{clave}/SM_{clave}",
                       "largo_m": previo["largo"], "ancho_m": previo["ancho"], "alto_m": previo["alto"]})
     os.makedirs(os.path.join(RAIZ, "Datos"), exist_ok=True)

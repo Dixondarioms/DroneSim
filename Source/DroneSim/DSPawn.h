@@ -17,6 +17,8 @@ struct FDSDronInfo
 	FString Clave, Nombre, Categoria, Autor, Licencia, Malla;
 	/** Con que modelo de vuelo va: "multirrotor", "ala", "male", "reaccion" o "merodeador" (simulador/ala_fija.py). */
 	FString Tipo = TEXT("multirrotor");
+	/** Como sale un ala fija: "pista", "carro", "catapulta", "cohete" o "mano". */
+	FString Lanzamiento;
 	FVector MedidasM = FVector(0.55, 0.55, 0.17);
 };
 
@@ -58,6 +60,16 @@ public:
 	/** Lo mas alto del suelo en los proximos segundos de vuelo (ala fija), en metros sobre la casa. */
 	double SueloAdelanteM = 0.0;
 
+	UPROPERTY()
+	TObjectPtr<AActor> Rampa;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UStaticMeshComponent>> PiezasRampa;
+
+	/** Con que medidas se armo la rampa (para no rehacerla en cada cuadro). */
+	FVector4 RampaPuesta = FVector4(0, 0, 0, 0);
+	FVector RampaEn = FVector::ZeroVector;
+
 	/** El dron elegido es de ala fija: sale de la pista. Y el rumbo de esa pista (grados, 0 = norte), para el modelo de vuelo. */
 	bool bEnPista = false;
 	double RumboPista = 0.0;
@@ -95,6 +107,8 @@ private:
 	void PrepararEscenarioReal();
 	/** Pone la casa: la plataforma (multirrotores) o la cabecera de la pista (ala fija). */
 	void SituarCasa(bool bEnPista);
+	/** La rampa de lanzamiento (catapulta o cohete), que se queda en el punto de salida cuando el dron sale. */
+	void PonerRampa(const FDSMuestra& M);
 	void CambiarEscenario();
 	double SueloBajo(const FVector& MundoCm) const;
 

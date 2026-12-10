@@ -12,6 +12,7 @@
 #include "DSDron.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -19,6 +20,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
@@ -291,6 +293,7 @@ void ADSPawn::CargarLista()
 		(*O)->TryGetStringField(TEXT("licencia"), D.Licencia);
 		(*O)->TryGetStringField(TEXT("malla"), D.Malla);
 		(*O)->TryGetStringField(TEXT("tipo"), D.Tipo);
+		(*O)->TryGetStringField(TEXT("lanzamiento"), D.Lanzamiento);
 		double L = 0.5, A = 0.5, H = 0.2;
 		(*O)->TryGetNumberField(TEXT("largo_m"), L);
 		(*O)->TryGetNumberField(TEXT("ancho_m"), A);
@@ -455,10 +458,12 @@ void ADSPawn::EnviarPalancas(const APlayerController* Pc)
 	}
 	UltimoEnvio = Ahora;
 	const FString Nombre = Drones.IsValidIndex(Elegido) ? Drones[Elegido].Nombre.Replace(TEXT("\""), TEXT("")).Replace(TEXT("\\"), TEXT("")) : FString();
-	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f,\"suelo2\":%.2f,\"tipo\":\"%s\",\"env\":%.2f,\"pista\":%.1f}"),
+	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f,\"suelo2\":%.2f,\"tipo\":\"%s\",\"env\":%.2f,\"pista\":%.1f,\"lanz\":\"%s\",\"largo\":%.2f}"),
 		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre, SueloM, SueloAdelanteM,
 		Drones.IsValidIndex(Elegido) ? *Drones[Elegido].Tipo : TEXT("multirrotor"),
-		Drones.IsValidIndex(Elegido) ? FMath::Max(Drones[Elegido].MedidasM.X, Drones[Elegido].MedidasM.Y) : 0.5, RumboPista));
+		Drones.IsValidIndex(Elegido) ? (bEnPista ? Drones[Elegido].MedidasM.Y : FMath::Max(Drones[Elegido].MedidasM.X, Drones[Elegido].MedidasM.Y)) : 0.5,
+		RumboPista, Drones.IsValidIndex(Elegido) ? *Drones[Elegido].Lanzamiento : TEXT(""),
+		Drones.IsValidIndex(Elegido) ? Drones[Elegido].MedidasM.X : 0.0));
 }
 
 void ADSPawn::Colocar(const FDSMuestra& M, float Dt)
@@ -646,6 +651,7 @@ void ADSPawn::Tick(float DeltaSeconds)
 	{
 		Colocar(M, DeltaSeconds);
 	}
+	PonerRampa(M);
 	if (Campo != nullptr)
 	{
 		Campo->PonerCielo(M.Hora, M.Nubes);
@@ -660,5 +666,91 @@ void ADSPawn::Tick(float DeltaSeconds)
 			}
 		}
 		Campo->PonerObjetivo(bObjetivo && !bMenu, Obj);
+	}
+}
+
+void ADSPawn::PonerRampa(const FDSMuestra& M)
+{
+	// Dos rieles inclinados sobre cuatro patas, en el punto de salida y mirando a lo largo de la pista. El modelo de
+	// vuelo da la inclinacion, el largo y el alto del pie; el ancho sale de la envergadura del dron. Se queda en
+	// tierra cuando el dron sale.
+	const bool bHay = bEnPista && M.RampaLargoM > 0.1 && Drones.IsValidIndex(Elegido);
+	if (!bHay)
+	{
+		if (Rampa != nullptr)
+		{
+			Rampa->SetActorHiddenInGame(true);
+		}
+		return;
+	}
+	const float Ancho = FMath::Clamp((float)Drones[Elegido].MedidasM.Y * 0.16f, 0.14f, 0.9f);
+	const FVector4 Medidas(M.RampaAngulo, M.RampaLargoM, M.RampaAltoM, Ancho);
+	const FVector Casa = DSCasa::T().GetLocation();
+	if (Rampa == nullptr)
+	{
+		Rampa = GetWorld()->SpawnActor<AActor>();
+		USceneComponent* Raiz = NewObject<USceneComponent>(Rampa, TEXT("Raiz"));
+		Rampa->SetRootComponent(Raiz);
+		Raiz->RegisterComponent();
+		UStaticMesh* Cubo = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		UMaterialInstanceDynamic* Pintura = Base != nullptr ? UMaterialInstanceDynamic::Create(Base, Rampa) : nullptr;
+		if (Pintura != nullptr)
+		{
+			Pintura->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.17f, 0.11f));
+		}
+		for (int32 I = 0; I < 8; ++I)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Rampa);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetStaticMesh(Cubo);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			if (Pintura != nullptr)
+			{
+				C->SetMaterial(0, Pintura);
+			}
+			C->SetupAttachment(Raiz);
+			C->RegisterComponent();
+			PiezasRampa.Add(C);
+		}
+		RampaPuesta = FVector4(0, 0, 0, 0);
+	}
+	Rampa->SetActorHiddenInGame(false);
+	if ((Medidas == RampaPuesta && Casa.Equals(RampaEn, 1.0)) || PiezasRampa.Num() < 8)
+	{
+		return;
+	}
+	RampaPuesta = Medidas;
+	RampaEn = Casa;
+	// (el marco de la casa mira al norte; la rampa, a lo largo de la pista)
+	Rampa->SetActorTransform(FTransform(FRotator(0.f, (float)RumboPista, 0.f)) * DSCasa::T());
+	const float A = FMath::DegreesToRadians((float)M.RampaAngulo);
+	const float L = (float)M.RampaLargoM * 100.f, H = (float)M.RampaAltoM * 100.f, W = Ancho * 100.f;
+	const float Co = FMath::Cos(A), Se = FMath::Sin(A);
+	// (el riel empieza un poco detras del dron y pasa 6 cm por debajo de su panza)
+	const float S0 = -0.25f * L, S1 = L;
+	const float Grosor = FMath::Clamp(W * 0.22f, 5.f, 14.f);
+	auto Punto = [&](float S, float Lado) { return FVector(S * Co, Lado, H - Grosor * 0.5f - 6.f + S * Se); };
+	for (int32 K = 0; K < 2; ++K)
+	{
+		const float Lado = K == 0 ? -W : W;
+		// riel
+		PiezasRampa[K]->SetRelativeLocationAndRotation(Punto((S0 + S1) * 0.5f, Lado), FRotator(FMath::RadiansToDegrees(A), 0.f, 0.f));
+		PiezasRampa[K]->SetRelativeScale3D(FVector((S1 - S0) / 100.f, Grosor / 100.f, Grosor / 100.f));
+		// patas: delante (alta) y detras (baja)
+		for (int32 P = 0; P < 2; ++P)
+		{
+			const FVector Arriba = Punto(P == 0 ? 0.85f * S1 : 0.8f * S0, Lado);
+			UStaticMeshComponent* Pata = PiezasRampa[2 + K * 2 + P];
+			Pata->SetRelativeLocationAndRotation(FVector(Arriba.X, Arriba.Y, Arriba.Z * 0.5f), FRotator::ZeroRotator);
+			Pata->SetRelativeScale3D(FVector(Grosor / 100.f, Grosor / 100.f, FMath::Max(Arriba.Z, 2.f) / 100.f));
+		}
+	}
+	// dos travesanos que unen los rieles
+	for (int32 P = 0; P < 2; ++P)
+	{
+		const FVector Centro = Punto(P == 0 ? 0.85f * S1 : 0.8f * S0, 0.f);
+		PiezasRampa[6 + P]->SetRelativeLocationAndRotation(Centro, FRotator::ZeroRotator);
+		PiezasRampa[6 + P]->SetRelativeScale3D(FVector(Grosor / 100.f, 2.f * W / 100.f, Grosor / 100.f));
 	}
 }

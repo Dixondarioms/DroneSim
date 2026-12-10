@@ -27,6 +27,10 @@ struct FDSMuestra
 	/** "multirrotor" o un tipo de ala fija; su velocidad respecto al aire y la que pide el operador (m/s). */
 	FString Tipo;
 	double VelAire = 0.0, VObj = 0.0;
+	/** La rampa de lanzamiento del dron (catapulta o cohete): inclinacion (grados), largo del riel y alto de su pie (m); 0 = sin rampa. */
+	double RampaAngulo = 0.0, RampaLargoM = 0.0, RampaAltoM = 0.0;
+	/** El cohete de arranque esta encendido. */
+	bool bCohete = false;
 	TArray<FDSMarca> Marcas;
 	double Hora = 10.0, Nubes = 0.2;
 };

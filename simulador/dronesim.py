@@ -57,6 +57,8 @@ class Palancas:
         self.tipo = os.environ.get("DRON_TIPO", "multirrotor")
         self.env = float(os.environ.get("DRON_ENV", "2.5"))
         self.pista = float(os.environ.get("DRON_PISTA", "0"))
+        self.lanz = os.environ.get("DRON_LANZ", "")     # cómo sale el ala fija (ala_fija.LANZAMIENTOS) y su largo (m)
+        self.largo = float(os.environ.get("DRON_LARGO", "0"))
         self.sock = None
         self.mando = None
         self.mapa = None
@@ -132,6 +134,8 @@ class Palancas:
                 self.tipo = str(d.get("tipo", "multirrotor"))
                 self.env = max(0.2, min(80.0, float(d.get("env", self.env))))
                 self.pista = float(d.get("pista", self.pista))
+                self.lanz = str(d.get("lanz", self.lanz))
+                self.largo = max(0.0, min(80.0, float(d.get("largo", self.largo))))
                 self.hubo_vista = True
             except (ValueError, TypeError, AttributeError):
                 continue
@@ -177,7 +181,7 @@ class Simulador:
         self.viento = Viento(self.rumbo_base + 40.0, 4.0)
         self.palancas = Palancas()
         self.ala = None                      # el piloto de ala fija (ala_fija.VueloAla) cuando el dron elegido lo es
-        self.vehiculo_puesto = ("multirrotor", 0.0, 0.0)
+        self.vehiculo_puesto = ("multirrotor", 0.0, 0.0, "", 0.0)
         self.viento_actual = np.zeros(3)
         self.instructor = None
         self.mision = [(self.local(260, 0, 45), 10.0), (self.local(500, 105, 60), 11.0), (self.local(640, -25, 50), 9.0),
@@ -218,9 +222,10 @@ class Simulador:
     def poner_vehiculo(self):
         """Cambia de modelo de vuelo cuando el operador elige otro tipo de dron (o uno de otro tamaño)."""
         p = self.palancas
-        pedido = (p.tipo if p.tipo in PERFILES else "multirrotor", round(p.env, 2), round(p.pista, 1))
+        pedido = (p.tipo if p.tipo in PERFILES else "multirrotor", round(p.env, 2), round(p.pista, 1), p.lanz,
+                  round(p.largo, 2))
         if pedido[0] == "multirrotor":
-            pedido = ("multirrotor", 0.0, 0.0)
+            pedido = ("multirrotor", 0.0, 0.0, "", 0.0)
         if pedido == self.vehiculo_puesto:
             return
         self.vehiculo_puesto = pedido
@@ -235,7 +240,7 @@ class Simulador:
             self.ala = VueloAla(self, *pedido)
             av = self.ala.av
             print(f"ala fija: {pedido[0]}, envergadura {av.b:.1f} m, {av.MASA:.0f} kg, pérdida {av.vs * 3.6:.0f} km/h, "
-                  f"crucero {av.v_crucero * 3.6:.0f} km/h, pista {pedido[2]:.0f}", flush=True)
+                  f"crucero {av.v_crucero * 3.6:.0f} km/h, pista {pedido[2]:.0f}, sale por {av.lanzamiento}", flush=True)
 
     # --- colocar el dron ---
     def _limpiar(self):
@@ -642,7 +647,10 @@ class Simulador:
             "t_vuelo": round(self.t - self.t_despegue, 0) if self.t_despegue is not None else 0.0,
             "aviso": self.avisos(), "ej": (self.ej.nombre.upper() + (" (DEMOSTRACION)" if self.demo else "")) if self.ej else "",
             "linea": self.ej.linea if self.ej else "", "fin": 0 if res is None else (1 if res["aprobado"] else 2),
-            "tipo": self.vehiculo_puesto[0], "vel_aire": round(float(getattr(d, "V", vh)), 1),
+            "tipo": self.vehiculo_puesto[0],
+            "rampa": [round(math.degrees(self.ala.rampa_angulo), 1), round(self.ala.rampa_largo, 2), round(self.ala.rampa_alto, 2)]
+            if self.ala is not None and self.ala.av.lanzamiento in ("catapulta", "cohete") else [],
+            "cohete": bool(self.ala is not None and self.ala.cohete_encendido), "vel_aire": round(float(getattr(d, "V", vh)), 1),
             "v_obj": round(self.ala.v_obj, 1) if self.ala is not None else 0.0,
             "congelado": bool(self.congelado), "marcas": marcas, "hora": self.hora, "nubes": self.nubes,
         }

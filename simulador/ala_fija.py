@@ -39,6 +39,9 @@ PERFILES = {
 }
 
 
+LANZAMIENTOS = ("pista", "carro", "catapulta", "cohete", "mano")
+
+
 def envolver(a):
     """Ángulo en radianes llevado a -pi..pi."""
     return (a + math.pi) % (2.0 * math.pi) - math.pi
@@ -47,8 +50,12 @@ def envolver(a):
 class AlaFija:
     """El avión. Estado: pos (m), V (m/s respecto al aire), gamma (senda), chi (rumbo) y phi (alabeo), en radianes."""
 
-    def __init__(self, tipo, envergadura):
+    def __init__(self, tipo, envergadura, lanzamiento=""):
         p = PERFILES[tipo]
+        # cómo sale: "pista" (con su tren), "carro" (rueda sobre un carro que se queda en la pista), "catapulta",
+        # "cohete" (rampa con cohete de arranque) o "mano"; sin tren (todo menos pista), aterriza de panza
+        self.lanzamiento = lanzamiento if lanzamiento in LANZAMIENTOS else p["lanzamiento"]
+        self.en_rampa = False
         self.p = p
         self.tipo = tipo
         self.b = max(0.4, float(envergadura))
@@ -78,6 +85,8 @@ class AlaFija:
         self.vel = np.zeros(3)
         self.energia = self.BATERIA_WH * bateria / 100.0
         self.perdida = False
+        self.en_rampa = False
+        self.sobre_carro = self.lanzamiento == "carro" and bool(en_tierra)
         self.accidente = False
         self.golpe = 0.0
         self.toques = 0
@@ -85,10 +94,10 @@ class AlaFija:
         self._velocidad()
 
     def lanzar(self):
-        """Salida por catapulta o a mano: sale ya volando, subiendo."""
+        """Lanzado a mano: sale ya volando, justo por encima de la pérdida."""
         self.en_tierra = False
-        self.V = 1.3 * self.vs
-        self.gamma = math.radians(12.0)
+        self.V = 1.15 * self.vs
+        self.gamma = math.radians(10.0)
         self.pos[2] = -self.suelo - 2.0
         self.gas = 1.0
 
@@ -116,7 +125,7 @@ class AlaFija:
         t = self.empuje()
         if self.en_tierra:
             sust = min(peso, q * self.S * 0.4)
-            roce = (0.45 if p["lanzamiento"] == "catapulta" else 0.50 if freno else 0.03) * (peso - sust)
+            roce = (0.50 if freno else 0.03 if self.lanzamiento == "pista" or self.sobre_carro else 0.45) * (peso - sust)
             a = (t - q * self.S * (p["cd0"] + 0.02)) / self.MASA
             self.V += a * dt
             # (el roce frena, pero no hace andar hacia atrás)
@@ -127,6 +136,7 @@ class AlaFija:
             self.perdida = False
             if n_cmd > 1.02 and self.V >= 1.1 * self.vs:
                 self.en_tierra = False
+                self.sobre_carro = False          # (el carro se queda en la pista)
                 self.gamma = math.radians(1.0)
             self._velocidad()
             self.pos += self.vel * dt
@@ -165,7 +175,7 @@ class AlaFija:
     # --- lo mismo que ofrece el cuadricóptero al simulador ---
     def angulos(self):
         """(rumbo, cabeceo, alabeo) en grados; el cabeceo es la senda más el ángulo de ataque."""
-        ataque = 0.0 if self.en_tierra else math.degrees(self.cl / 5.0) - 1.0
+        ataque = 0.0 if self.en_tierra or self.en_rampa else math.degrees(self.cl / 5.0) - 1.0
         return math.degrees(self.chi) % 360.0, math.degrees(self.gamma) + ataque * math.cos(self.phi), math.degrees(self.phi)
 
     def inclinacion(self):
@@ -182,9 +192,20 @@ class AlaFija:
 class VueloAla:
     """El piloto y los modos de un dron de ala fija. Comparte con el simulador el modo, las fallas y el viento."""
 
-    def __init__(self, sim, tipo, envergadura, rumbo_pista=0.0):
+    def __init__(self, sim, tipo, envergadura, rumbo_pista=0.0, lanzamiento="", largo=0.0):
         self.sim = sim
-        self.av = AlaFija(tipo, envergadura)
+        self.av = AlaFija(tipo, envergadura, lanzamiento)
+        # La rampa (catapulta o cohete de arranque). Catapulta: riel a 12 grados que suelta al avión un 25 % por
+        # encima de la pérdida. Cohete: riel corto a 20 grados; el cohete sigue empujando en el aire hasta 1,4
+        # veces la pérdida, se apaga y se desprende.
+        av = self.av
+        cohete = av.lanzamiento == "cohete"
+        self.rampa_angulo = math.radians(20.0 if cohete else 12.0)
+        self.rampa_largo = max(2.5, 1.3 * largo) if cohete else max(3.0, min(9.0, 2.2 * av.b))
+        self.rampa_alto = 0.5 + 0.12 * max(largo, av.b)             # del suelo al avión, al pie de la rampa
+        self.v_suelta = (1.4 if cohete else 1.25) * av.vs
+        self.rampa_acel = min(60.0, max(25.0, self.v_suelta ** 2 / (2.0 * self.rampa_largo))) if cohete \
+            else self.v_suelta ** 2 / (2.0 * self.rampa_largo)
         self.p = self.av.p
         self.rumbo_pista = float(rumbo_pista)
         u = math.radians(self.rumbo_pista)
@@ -205,6 +226,11 @@ class VueloAla:
 
     def colocar(self):
         self.av.reiniciar(self.sim.casa, self.rumbo_pista, en_tierra=True)
+        self.t_lanza = None
+        self.s_rampa = 0.0
+        self.cohete_encendido = False
+        if self.av.lanzamiento in ("catapulta", "cohete"):
+            self._en_rampa(0.0, 0.0)
         self.sim.modo = "ARMADO"
         self.sim.wp = 0
         self.sim.t_despegue = None
@@ -218,6 +244,39 @@ class VueloAla:
         self.regreso_automatico = False
         self.toques_vistos = 0
         self.sim.gimbal, self.sim.gimbal_manual = -10.0, None
+
+    # --- la rampa ---
+    def _en_rampa(self, s, v):
+        """Pone al avión sobre la recta de la rampa, a s metros de su pie y con velocidad v."""
+        av = self.av
+        av.en_rampa = True
+        av.en_tierra = True
+        av.gamma, av.phi, av.V = self.rampa_angulo, 0.0, v
+        c, sn = math.cos(self.rampa_angulo), math.sin(self.rampa_angulo)
+        base = self.sim.casa
+        av.pos = np.array([base[0] + self.eje[0] * s * c, base[1] + self.eje[1] * s * c, base[2] - self.rampa_alto - s * sn])
+        av.vel = np.array([self.eje[0] * v * c, self.eje[1] * v * c, -v * sn])
+
+    def _lanzar(self, dt):
+        """El lanzamiento: motor a fondo, un instante de espera, y la carrera por la rampa hasta soltarlo."""
+        sim, av = self.sim, self.av
+        av.gas = min(1.0, av.gas + dt / 0.6)
+        t = sim.t - self.t_lanza
+        if t < 1.5:
+            self._en_rampa(0.0, 0.0)
+            return
+        cohete = av.lanzamiento == "cohete"
+        self.cohete_encendido = cohete
+        v = av.V + self.rampa_acel * dt
+        self.s_rampa += v * dt
+        self._en_rampa(self.s_rampa, v)
+        # la catapulta suelta al final del riel; el cohete sigue empujando en línea recta hasta dar la velocidad
+        if (not cohete and self.s_rampa >= self.rampa_largo) or (cohete and v >= self.v_suelta and self.s_rampa >= self.rampa_largo):
+            av.en_rampa = False
+            av.en_tierra = False
+            self.cohete_encendido = False
+            if cohete:
+                sim.aviso_tmp = ("COHETE DE ARRANQUE DESPRENDIDO", sim.t + 3.0)
 
     # --- lazos ---
     def _mandar(self, dt, phi_cmd, gamma_cmd, v_cmd, proteger=True, gas=None, freno=False):
@@ -302,8 +361,13 @@ class VueloAla:
             sim.modo, self.sigue = "DESPEGUE", ("MISION" if orden == "mision" else "MANUAL")
             sim.wp = 0
             sim.t_despegue = sim.t
-            if p["lanzamiento"] == "catapulta":
+            if av.lanzamiento == "mano":
                 av.lanzar()
+            elif av.lanzamiento in ("catapulta", "cohete"):
+                # (si aterrizó y vuelve a salir, se supone recogido y puesto otra vez en la rampa)
+                self._en_rampa(0.0, 0.0)
+                self.t_lanza = sim.t
+                self.s_rampa = 0.0
         elif orden == "mision" and en_aire and sim.modo not in ("ACCIDENTE",):
             sim.modo = "MISION"
         elif orden == "casa" and en_aire and sim.modo not in ("ACCIDENTE",):
@@ -341,9 +405,12 @@ class VueloAla:
         tope_senda = math.radians(p["subida"])
         modo = sim.modo
         if modo in ("ARMADO", "EN TIERRA", "ACCIDENTE"):
-            av.paso(dt, 1.0, 0.0, 0.0, sim.viento_actual, freno=True)
+            if not av.en_rampa:
+                av.paso(dt, 1.0, 0.0, 0.0, sim.viento_actual, freno=True)
         elif modo == "DESPEGUE":
-            if av.en_tierra:
+            if av.en_rampa:
+                self._lanzar(dt)
+            elif av.en_tierra:
                 # carrera: motor a fondo; al llegar a la velocidad de rotación, arriba
                 self._rueda(dt)
                 self._mandar(dt, 0.0, tope_senda * 0.8 if av.V >= 1.15 * av.vs else 0.0, av.v_crucero, proteger=False, gas=1.0)
@@ -463,6 +530,8 @@ class VueloAla:
         a = []
         if sim.modo == "ACCIDENTE":
             a.append("ACCIDENTE")
+        if sim.modo == "DESPEGUE" and av.en_rampa:
+            a.append("COHETE DE ARRANQUE" if self.cohete_encendido else "CATAPULTA" if self.s_rampa > 0.0 else "MOTOR A FONDO")
         if av.perdida and not av.en_tierra:
             a.append("PERDIDA")
         if sim.fallas["sin_senal"]:
