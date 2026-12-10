@@ -1,0 +1,30 @@
+{
+ "d_50997d0d73": {
+  "omitir": true,
+  "nota": "METIS - UAV Interceptor by TYTAN Technologies: ala fija: espera su modelo de vuelo"
+ },
+ "d_7adb2cb857": {
+  "omitir": true,
+  "nota": "OCTOPUS Tailsitter TAF drone: despega de cola: espera su modelo de vuelo"
+ },
+ "d_e3f150488a": {
+  "tamano_m": 1.2,
+  "nombre": "Octocóptero con carga (DJI)"
+ },
+ "d_8dad3a7b70": {
+  "omitir": true,
+  "nota": "Unlit racing Drones: son dos drones en un solo modelo"
+ },
+ "d_6221a8447e": {
+  "omitir": true,
+  "nota": "DJI M350 with Zenmuse L2 Lidar Scanner: trae un trozo de terreno pegado"
+ },
+ "d_2b401b4488": {
+  "omitir": true,
+  "nota": "Octocopter+DJI+S1000 Parts: piezas sueltas, no un dron armado"
+ },
+ "d_6677d02d66": {
+  "omitir": true,
+  "nota": "Quadcopter DJI Matrice 300 RTK: viene sobre su maleta"
+ }
+}

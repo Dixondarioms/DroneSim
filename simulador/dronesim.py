@@ -1,14 +1,17 @@
-"""Simulador de operador de drones (prototipo): modelo de vuelo, modos, fallas, ejercicios y estación del instructor.
+"""DroneSim: modelo de vuelo, modos, fallas, ejercicios y estación del instructor.
 
-    ..\\aeroescuela-simulador\\.venv\\Scripts\\python.exe Pendiente\\dron\\vuelo_dron_udp.py [segundos] [SVFM|SVBS] [manual|mision] [rapido]
+    python simulador/dronesim.py [segundos] [mision] [rapido]
 
-La vista es AeroEscuela UE con -aeroavion=dron (recibe el protocolo UDP de AeroEscuela en 49020 con un objeto "dron").
-El operador manda desde la vista (teclado o control de consola, puerto 49022) o con una emisora USB conectada a este
-equipo. El instructor, desde http://127.0.0.1:8770.
+Lo arranca solo el simulador de Unreal (DroneSim.uproject) y se cierra con él. Calcula el vuelo del dron 240 veces
+por segundo y le manda a Unreal su estado 30 veces por segundo (UDP, 127.0.0.1:49030); de Unreal recibe las palancas
+y las órdenes del operador (49032). El instructor entra por http://127.0.0.1:8770.
+
+El campo es llano, con la casa en el origen: las posiciones van en metros (adelante, derecha, altura) y el rumbo 0
+mira hacia adelante.
 
 Modos: ARMADO -> DESPEGUE -> MANUAL (GPS o ATTI) / MISION -> REGRESO -> ATERRIZAJE -> EN TIERRA; ACCIDENTE.
-Variables para pruebas: DRON_EJERCICIO=<clave> y DRON_DEMO=1 (lo vuela el piloto automático), DRON_GUION (palancas
-programadas: "5:orden=despegar;20:cabeceo=1"), DRON_ESPERA=<s> (retrasa el ejercicio mientras Unreal carga el mapa).
+Para pruebas sin Unreal: "rapido" (sin esperar al reloj) con las variables DRON_EJERCICIO=<clave> y DRON_DEMO=1 (lo
+vuela el piloto automático) o DRON_GUION (palancas programadas: "5:orden=despegar;20:cabeceo=1").
 """
 import json
 import math
@@ -20,36 +23,33 @@ import time
 import numpy as np
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-PROYECTO = os.path.dirname(os.path.dirname(AQUI))
-SIM = os.path.abspath(os.path.join(PROYECTO, "..", "aeroescuela-simulador"))
-sys.path.insert(0, SIM)
+PROYECTO = os.path.dirname(AQUI)
 sys.path.insert(0, AQUI)
 
 import ejercicios  # noqa: E402
 from instructor import Instructor  # noqa: E402
 from modelo import G, Dron, Piloto, Viento  # noqa: E402
-from sim import geo  # noqa: E402
-from sim.geo import LocalProjection  # noqa: E402
-from sim.world import World  # noqa: E402
 
 DURACION = float(sys.argv[1]) if len(sys.argv) > 1 else 3600.0
-AEROPUERTO = (sys.argv[2] if len(sys.argv) > 2 else "SVFM").upper()
-INICIO = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] in ("mision", "manual") else "manual"
-RAPIDO = "rapido" in sys.argv[3:]
-PUERTO = 49020
-PUERTO_PALANCAS = 49022     # llega de AeroEscuela UE: {"gases","guinada","cabeceo","alabeo","camara" de -1 a 1, "orden"}
+INICIO = "mision" if "mision" in sys.argv[2:] else "manual"
+RAPIDO = "rapido" in sys.argv[2:]
+PUERTO = 49030              # a Unreal: el estado del dron
+PUERTO_PALANCAS = 49032     # de Unreal: {"gases","guinada","cabeceo","alabeo","camara" de -1 a 1, "orden", "menu", "dron"}
 DATOS = os.path.join(PROYECTO, "Saved", "Dron")
 EJES = ("gases", "guinada", "cabeceo", "alabeo", "camara")
 TIPOS_MARCA = {"esfera": 0, "esfera_gris": 1, "suelo": 2, "objetivo": 3, "suelo_gris": 4}
 
 
 class Palancas:
-    """Lo que manda el operador: de AeroEscuela UE por UDP, de una emisora o control USB, o de un guion de prueba."""
+    """Lo que manda el operador: de Unreal por UDP, de una emisora o control USB, o de un guion de prueba."""
 
     def __init__(self):
         self.ejes = dict.fromkeys(EJES, 0.0)
         self.udp = dict.fromkeys(EJES, 0.0)
         self.ultimo = -1e9
+        self.hubo_vista = False              # ya llegó algo de Unreal (si después calla 15 s, se cerró: este programa termina)
+        self.en_menu = False
+        self.dron = ""                       # el dron elegido en Unreal (va al registro del alumno)
         self.sock = None
         self.mando = None
         self.mapa = None
@@ -118,6 +118,9 @@ class Palancas:
                 for k in EJES:
                     self.udp[k] = max(-1.0, min(1.0, float(d.get(k, 0.0))))
                 orden = str(d.get("orden", "") or orden)
+                self.en_menu = bool(d.get("menu", False))
+                self.dron = str(d.get("dron", ""))[:60]
+                self.hubo_vista = True
             except (ValueError, TypeError, AttributeError):
                 continue
             self.ultimo = t
@@ -153,20 +156,10 @@ class Simulador:
     ALTO_REGRESO = 30.0          # m a los que vuelve a casa
 
     def __init__(self):
-        datos = os.path.join(SIM, "datos")
-        loc = geo.build_location(AEROPUERTO, datos, db=geo.AirportDB(datos))
-        w = World("c172", location=loc)
-        w.reposition("pista")
-        thr, hdg, dpis, rpis = w.runway_frame()
-        self.lugar = w.place_name
-        self.elev = float(w.home.elev)
-        self.proj = LocalProjection(loc["lat0"], loc["lon0"])
-        self.rumbo_base = float(hdg)
-        lado = float(os.environ.get("DRON_LADO", "1"))               # 1: a la derecha de la pista; -1: a la izquierda
-        p = np.asarray(thr, float) + np.asarray(dpis, float) * 260.0 + np.asarray(rpis, float) * 45.0 * lado
-        self.casa = np.array([p[0], p[1], 0.0])
-        c, s = math.cos(math.radians(self.rumbo_base)), math.sin(math.radians(self.rumbo_base))
-        self.eje_a, self.eje_b = np.array([c, s]), np.array([-s, c])
+        self.lugar = "Campo de entrenamiento"
+        self.rumbo_base = 0.0
+        self.casa = np.zeros(3)
+        self.eje_a, self.eje_b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
         self.dron = Dron(self.casa, self.rumbo_base)
         self.piloto = Piloto(self.dron)
         self.viento = Viento(self.rumbo_base + 40.0, 4.0)
@@ -262,6 +255,7 @@ class Simulador:
                        "nombre": self.ej.nombre, "demo": self.demo, "nota": r["nota"], "aprobado": r["aprobado"],
                        "motivo": r["motivo"], "criterios": r["criterios"], "duracion": round(self.t_ej, 1),
                        "viento_kt": self.viento.kt, "bateria_fin": round(self.dron.bateria(), 1), "lugar": self.lugar,
+                       "dron": self.palancas.dron,
                        "traza": self.traza}, f, ensure_ascii=False)
         self.n_registros += 1
 
@@ -358,6 +352,10 @@ class Simulador:
 
         # órdenes del operador
         arriba = np.array([d.pos[0], d.pos[1], -self.ALTO_SALIDA])
+        if orden_op == "reiniciar":
+            # el operador volvió a la elección de dron o salió de ella: vuelo libre desde la casa
+            self.iniciar_ejercicio("")
+            return
         if orden_op == "modo":
             self.atti = not self.atti
         if orden_op in ("casa", "mision") and not gps:
@@ -554,35 +552,27 @@ class Simulador:
     def datagrama(self):
         d = self.dron
         rumbo, cabeceo, alabeo = d.angulos()
-        lat, lon = self.proj.to_geo(d.pos[0], d.pos[1])
-        clat, clon = self.proj.to_geo(self.casa[0], self.casa[1])
-        alto = -float(d.pos[2])
+        a, b, alto = self.a_local(d.pos)
         vh = float(np.hypot(d.vel[0], d.vel[1]))
         wp_m = float(np.linalg.norm(self.mision[self.wp][0] - d.pos)) if self.modo == "MISION" else 0.0
         marcas = []
         if self.ej is not None and self.ej.resultado is None:
             for p, radio, tipo in self.ej.marcas(self)[:6]:
-                mlat, mlon = self.proj.to_geo(p[0], p[1])
-                marcas.append([round(float(mlat), 7), round(float(mlon), 7), round(-float(p[2]), 1), radio, TIPOS_MARCA.get(tipo, 0)])
+                ma, mb, mh = self.a_local(p)
+                marcas.append([round(ma, 2), round(mb, 2), round(mh, 2), radio, TIPOS_MARCA.get(tipo, 0)])
         res = self.ej.resultado if self.ej is not None else None
         return {
-            "v": 1, "t": round(self.t, 3), "estado": "flight", "ficticio": False,
-            "lat": round(float(lat), 7), "lon": round(float(lon), 7),
-            "alt_ft": round((self.elev + alto) / 0.3048, 2), "alt_ind_ft": round((self.elev + alto) / 0.3048, 1),
-            "agl_ft": round(alto / 0.3048, 2), "ias_kt": round(vh / 0.5144, 1), "gs_kt": round(vh / 0.5144, 1),
-            "vs_fpm": round(-d.vel[2] * 196.85, 0),
-            "rumbo": round(rumbo, 2), "rumbo_mag": round(rumbo, 1), "cabeceo": round(cabeceo, 2), "alabeo": round(alabeo, 2),
-            "motores": [{"rpm": round(x, 0)} for x in d.rpm()], "en_tierra": bool(d.en_tierra),
-            "comb_l": 0.0, "flaps": 0.0, "tren": 1.0,
-            "dron": {"bateria": round(d.bateria(), 1), "casa_m": round(self.dist_casa(), 1), "alto_m": round(alto, 1),
-                     "vel_ms": round(vh, 1), "vz_ms": round(-float(d.vel[2]), 1), "gimbal": round(self.gimbal, 1),
-                     "modo": self.nombre_modo(), "wp": self.wp + 1, "wp_total": len(self.mision), "wp_m": round(wp_m, 0),
-                     "sats": 0 if self.fallas["sin_gps"] else 17, "senal": 0 if self.fallas["sin_senal"] else 100,
-                     "t_vuelo": round(self.t - self.t_despegue, 0) if self.t_despegue is not None else 0.0,
-                     "casa": [round(float(clat), 7), round(float(clon), 7), round(self.rumbo_base, 1)],
-                     "aviso": self.avisos(), "ej": (self.ej.nombre.upper() + (" (DEMOSTRACION)" if self.demo else "")) if self.ej else "",
-                     "linea": self.ej.linea if self.ej else "", "fin": 0 if res is None else (1 if res["aprobado"] else 2),
-                     "congelado": bool(self.congelado), "marcas": marcas},
+            "t": round(self.t, 3), "pos": [round(a, 3), round(b, 3), round(alto, 3)],
+            "rumbo": round(rumbo, 2), "cabeceo": round(cabeceo, 2), "alabeo": round(alabeo, 2),
+            "rpm": [round(x, 0) for x in d.rpm()], "en_tierra": bool(d.en_tierra),
+            "bateria": round(d.bateria(), 1), "casa_m": round(self.dist_casa(), 1), "alto_m": round(alto, 1),
+            "vel_ms": round(vh, 1), "vz_ms": round(-float(d.vel[2]), 1), "gimbal": round(self.gimbal, 1),
+            "modo": self.nombre_modo(), "wp": self.wp + 1, "wp_total": len(self.mision), "wp_m": round(wp_m, 0),
+            "sats": 0 if self.fallas["sin_gps"] else 17, "senal": 0 if self.fallas["sin_senal"] else 100,
+            "t_vuelo": round(self.t - self.t_despegue, 0) if self.t_despegue is not None else 0.0,
+            "aviso": self.avisos(), "ej": (self.ej.nombre.upper() + (" (DEMOSTRACION)" if self.demo else "")) if self.ej else "",
+            "linea": self.ej.linea if self.ej else "", "fin": 0 if res is None else (1 if res["aprobado"] else 2),
+            "congelado": bool(self.congelado), "marcas": marcas, "hora": self.hora, "nubes": self.nubes,
         }
 
     def estado(self):
@@ -609,8 +599,7 @@ def main():
     except (AttributeError, ValueError):
         pass
     sim = Simulador()
-    print(f"{sim.lugar}: dron en casa, rumbo base {sim.rumbo_base:.0f}; {DURACION:.0f} s, inicio {INICIO}, UDP a 127.0.0.1:{PUERTO}, "
-          f"palancas en {PUERTO_PALANCAS}")
+    print(f"DroneSim: {DURACION:.0f} s, inicio {INICIO}, estado a 127.0.0.1:{PUERTO}, palancas en {PUERTO_PALANCAS}")
     sock = None
     if not RAPIDO:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -651,11 +640,10 @@ def main():
             if sim.ej is not None and sim.ej.resultado is None and paso % 96 == 0 and not sim.congelado:
                 a, b, h = sim.a_local(sim.dron.pos)
                 sim.traza.append([round(sim.t_ej, 1), round(a, 1), round(b, 1), round(h, 1)])
-            if sock is not None and paso % 96 == 0:
-                cielo = {"v": 1, "profundidad": 0, "alabeo": 0, "direccion": 0, "hora": sim.hora, "nubes": sim.nubes,
-                         "base_ft": 4500, "tope_ft": 6000, "visibilidad_m": 30000, "viento_dir": sim.viento.dir,
-                         "viento_kt": sim.viento.kt, "lluvia": 0, "tormenta": False}
-                sock.sendto(json.dumps(cielo).encode("utf-8"), ("127.0.0.1", PUERTO + 1))
+            # Unreal se cerró (dejó de mandar): este programa termina con él
+            if sim.palancas.hubo_vista and sim.t - sim.palancas.ultimo > 15.0:
+                print("Unreal dejó de responder: fin")
+                break
         if paso % (240 * (5 if RAPIDO else 15)) == 0:
             d = sim.dron
             a, b, h = sim.a_local(d.pos)

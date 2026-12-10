@@ -1,6 +1,57 @@
 # DroneSim
 
-Simulador de vuelo de drones para entrenamiento. Este repositorio contiene el primer prototipo del simulador ([`simulador/`](simulador/LEEME.md) y [`unreal/`](unreal/LEEME.md); todavía no corre solo) y la biblioteca de modelos 3D: **125 drones y accesorios en formato GLB** (1894.5 MB), clasificados por tipo.
+Simulador de operador de drones para entrenamiento, hecho en Unreal Engine 5. Se elige un dron de la biblioteca, se
+vuela en un campo de entrenamiento y un instructor dirige la sesión con ejercicios evaluados y fallas.
+
+**Estado: primer prototipo.** Vuelan los multirrotores (49 modelos de la biblioteca más un dron básico de
+entrenamiento) con un modelo de vuelo de cuadricóptero. Los de ala fija, a reacción y merodeadores están en la
+biblioteca pero todavía no en el simulador: necesitan su propio modelo de vuelo.
+
+## Qué trae
+
+- **Dos escenarios** (tecla `Tab` en el menú): la Base Aérea Mariscal Sucre de Maracay, con su relieve, la ciudad,
+  la pista y el cielo, y un campo de entrenamiento llano con cuadrícula y obstáculos. El de la base necesita su
+  contenido en `Content/`, que no va en este repositorio; sin él, el simulador abre el campo de entrenamiento.
+- **Elección de dron**: lista por categorías con el modelo a tamaño real sobre la plataforma.
+- **Vuelo**: modo GPS (el dron frena y se queda en el sitio al soltar las palancas) y modo sin GPS (deriva con el
+  viento), misión automática, regreso a casa y aterrizaje.
+- **Tres vistas**: la cámara del dron con sus datos en pantalla, el operador de pie junto a la plataforma, y exterior.
+- **Emergencias**: batería baja con regreso automático, pérdida de señal, pérdida de GPS, motor degradado, viento.
+- **Ocho ejercicios con nota** y una demostración de cada uno.
+- **Estación del instructor** en `http://127.0.0.1:8770`: ejercicios, fallas, viento, hora, congelar, mapa y registro
+  por alumno.
+
+## Cómo ponerlo en marcha
+
+Hace falta Windows, Unreal Engine 5.8 con Visual Studio (C++), Python 3 con NumPy, Blender 4.x y Git LFS.
+
+1. Clonar con Git LFS (ver más abajo) y abrir `DroneSim.uproject` una vez para que compile.
+2. Preparar los drones (los pasa por Blender: una sola malla, tamaño real, centrados):
+   `python herramientas/preparar_modelos.py`
+3. Importarlos a Unreal:
+   `UnrealEditor-Cmd DroneSim.uproject -ExecutePythonScript=herramientas/importar_drones.py -unattended`
+4. Lanzar con `Iniciar_DroneSim.bat`.
+
+Sin los pasos 2 y 3 el simulador funciona igual, solo con el dron básico de entrenamiento.
+
+Teclas: en el menú, flechas, Enter y `Tab` para cambiar de escenario. En vuelo: `T` despegar, `W/S` subir y bajar, `A/D` girar, flechas avanzar y a
+los lados, `R/F` cámara, `H` volver a casa, `L` aterrizar, `M` misión, `G` GPS / sin GPS, `C` vista, `Esc` cambiar de
+dron. También acepta un control de consola.
+
+## Carpetas
+
+| Carpeta | Contenido |
+|---|---|
+| `Source/DroneSim` | El simulador en Unreal (C++): campo de entrenamiento, dron, vistas, menú y pantalla del operador. |
+| `Source/DroneSim/Mundo` | Los escenarios reales: relieve, ciudad (OpenStreetMap), árboles, luces de pista, suelo de detalle y cielo. |
+| `simulador` | Modelo de vuelo, ejercicios y estación del instructor (Python). Ver [`simulador/LEEME.md`](simulador/LEEME.md). |
+| `herramientas` | Preparación de los modelos con Blender e importación a Unreal. |
+| `Datos` | `drones.json` (la lista que muestra el simulador) y `ajustes_modelos.json` (tamaño, giro o exclusión de cada modelo). |
+| `modelos` | La biblioteca de modelos 3D (abajo). |
+
+# Biblioteca de modelos 3D
+
+**125 drones y accesorios en formato GLB** (1894.5 MB), clasificados por tipo.
 
 ## Estructura
 

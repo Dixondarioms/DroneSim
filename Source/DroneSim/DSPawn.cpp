@@ -1,0 +1,532 @@
+#include "DSPawn.h"
+
+#include "DSCampo.h"
+#include "DSCasa.h"
+#include "Mundo/DSMCieloActor.h"
+#include "Mundo/DSMCiudadActor.h"
+#include "Mundo/DSMLucesActor.h"
+#include "Mundo/DSMMundo.h"
+#include "Mundo/DSMPastoActor.h"
+#include "Mundo/DSMPropsActor.h"
+#include "Mundo/DSMZonaActor.h"
+#include "DSDron.h"
+
+#include "Camera/CameraComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/PlatformProcess.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "UnrealClient.h"
+
+ADSPawn::ADSPawn()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	Camara = CreateDefaultSubobject<UCameraComponent>(TEXT("Camara"));
+	RootComponent = Camara;
+	Camara->SetFieldOfView(78.f);
+	AutoPossessPlayer = EAutoReceiveInput::Player0;
+}
+
+void ADSPawn::BeginPlay()
+{
+	Super::BeginPlay();
+	// Escenario: la Base Sucre si su contenido esta en el proyecto (o el que pida -escenario=campo|svbs; despues, el
+	// que se elija en el menu con Tab). Cada escenario es un mapa: si el abierto no es el suyo, se abre y se empieza alli.
+	const bool bHaySvbs = FPackageName::DoesPackageExist(DSCasa::MapaSvbs());
+	if (DSCasa::Escenario().IsEmpty())
+	{
+		DSCasa::Escenario() = bHaySvbs ? TEXT("svbs") : TEXT("campo");
+		FParse::Value(FCommandLine::Get(), TEXT("escenario="), DSCasa::Escenario());
+	}
+	if (!bHaySvbs)
+	{
+		DSCasa::Escenario() = TEXT("campo");
+	}
+	bReal = DSCasa::Escenario() == TEXT("svbs");
+	const bool bEnSvbs = GetWorld()->GetMapName().Contains(TEXT("SVBS"));
+	if (bReal != bEnSvbs)
+	{
+		bCambiando = true;
+		UGameplayStatics::OpenLevel(this, bReal ? FName(DSCasa::MapaSvbs()) : FName(TEXT("/Engine/Maps/Entry")));
+		return;
+	}
+	DSCasa::T() = FTransform::Identity;
+	if (bReal)
+	{
+		PrepararEscenarioReal();
+	}
+	Campo = GetWorld()->SpawnActor<ADSCampo>();
+	if (Campo != nullptr)
+	{
+		Campo->Situar(bReal);
+	}
+	Dron = GetWorld()->SpawnActor<ADSDron>();
+	Enlace.Abrir();
+	CargarLista();
+	// para pruebas y videos: -dron=<clave o parte del nombre>, -sinmenu, -vista=operador|fuera, -distancia=<m>
+	FString Pedido;
+	int32 Inicial = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("dron="), Pedido))
+	{
+		for (int32 I = 0; I < Drones.Num(); ++I)
+		{
+			if (Drones[I].Clave == Pedido || Drones[I].Nombre.Contains(Pedido))
+			{
+				Inicial = I;
+				break;
+			}
+		}
+	}
+	Elegir(Inicial);
+	bMenu = !FParse::Param(FCommandLine::Get(), TEXT("sinmenu")) && !bVolarAlAbrir;
+	if (bVolarAlAbrir)
+	{
+		OrdenPendiente = TEXT("reiniciar");
+	}
+	Elegir(FMath::Max(Inicial, ElegidoAlAbrir));
+	FString V;
+	if (FParse::Value(FCommandLine::Get(), TEXT("vista="), V))
+	{
+		Vista = V == TEXT("operador") ? 1 : V == TEXT("fuera") ? 2 : 0;
+	}
+	FParse::Value(FCommandLine::Get(), TEXT("distancia="), DistanciaM);
+	bCatalogo = FParse::Param(FCommandLine::Get(), TEXT("catalogo"));
+	if (bCatalogo)
+	{
+		bMenu = true;
+		Elegir(0);
+		TCatalogo = FPlatformTime::Seconds() + 12.0;     // (tiempo para que arranque todo antes del primero)
+	}
+	if (!FParse::Param(FCommandLine::Get(), TEXT("sinmodelo")))
+	{
+		ArrancarModelo();
+	}
+	SetActorLocation(DSCasa::T().TransformPosition(FVector(-400.f, 150.f, 180.f)));
+}
+
+void ADSPawn::EndPlay(const EEndPlayReason::Type Motivo)
+{
+	Enlace.Cerrar();
+	if (Modelo.IsValid())
+	{
+		FPlatformProcess::TerminateProc(Modelo, true);
+		FPlatformProcess::CloseProc(Modelo);
+	}
+	Super::EndPlay(Motivo);
+}
+
+void ADSPawn::PrepararEscenarioReal()
+{
+	UWorld* W = GetWorld();
+	W->SpawnActor<ADSMPropsActor>();      // arboles, palmas, losas y aviones en los hangares de la base
+	W->SpawnActor<ADSMLucesActor>();      // luces de pista
+	if (!FParse::Param(FCommandLine::Get(), TEXT("sinciudad")))
+	{
+		W->SpawnActor<ADSMCiudadActor>();     // Maracay alrededor (OpenStreetMap) y los bosques
+	}
+	W->SpawnActor<ADSMZonaActor>();       // la foto de detalle del suelo de la base
+	W->SpawnActor<ADSMPastoActor>();      // pasto alrededor de la camara
+	Cielo = W->SpawnActor<ADSMCieloActor>();
+	// La casa: -casa=<este>,<norte> en metros desde el centro de la base; apoyada en el terreno (rayo hacia abajo
+	// contra el relieve) y un palmo mas arriba, porque la foto de detalle del suelo va 22 cm sobre el.
+	FVector2D Donde(CASA_ESTE_M, CASA_NORTE_M);
+	FString Texto, Este, Norte;
+	if (FParse::Value(FCommandLine::Get(), TEXT("casa="), Texto, false) && Texto.Split(TEXT(","), &Este, &Norte))
+	{
+		Donde = FVector2D(FCString::Atod(*Este), FCString::Atod(*Norte));
+	}
+	FVector Suelo(Donde.X * 100.0, -Donde.Y * 100.0, 0.0);
+	FHitResult Toque;
+	FCollisionQueryParams Q(TEXT("DSCasa"), /*bTraceComplex=*/true);
+	if (W->LineTraceSingleByChannel(Toque, Suelo + FVector(0, 0, 200000.0), Suelo - FVector(0, 0, 200000.0), ECC_Visibility, Q))
+	{
+		Suelo.Z = Toque.ImpactPoint.Z;
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("DRONESIM casa: el rayo no encontro el terreno en %.0f E, %.0f N"), Donde.X, Donde.Y);
+	}
+	Suelo.Z += 26.0;
+	DSCasa::T() = FTransform(FRotator(0.f, -90.f, 0.f), Suelo);
+	DSMMundo::ZonaCm() = FVector::ZeroVector;
+	UE_LOG(LogTemp, Log, TEXT("DRONESIM casa en %.0f m E, %.0f m N, suelo a %.1f m (%s)"), Donde.X, Donde.Y, Suelo.Z / 100.0,
+		Toque.GetActor() != nullptr ? *Toque.GetActor()->GetName() : TEXT("sin toque"));
+}
+
+void ADSPawn::CambiarEscenario()
+{
+	if (!FPackageName::DoesPackageExist(DSCasa::MapaSvbs()))
+	{
+		return;
+	}
+	DSCasa::Escenario() = bReal ? TEXT("campo") : TEXT("svbs");
+	ElegidoAlAbrir = Elegido;
+	bCambiando = true;
+	UGameplayStatics::OpenLevel(this, bReal ? FName(TEXT("/Engine/Maps/Entry")) : FName(DSCasa::MapaSvbs()));
+}
+
+void ADSPawn::ArrancarModelo()
+{
+	// el modelo de vuelo es un programa de Python aparte: se arranca con el simulador y se cierra con el
+	const FString Raiz = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	FString Python = Raiz / TEXT(".venv/Scripts/python.exe");
+	if (!FPaths::FileExists(Python))
+	{
+		Python = TEXT("python.exe");
+	}
+	const FString Guion = Raiz / TEXT("simulador/dronesim.py");
+	Modelo = FPlatformProcess::CreateProc(*Python, *FString::Printf(TEXT("\"%s\" 86400"), *Guion), false, true, true, nullptr, 0, *Raiz, nullptr);
+	UE_LOG(LogTemp, Log, TEXT("DRONESIM modelo de vuelo: %s %s"), *Python, Modelo.IsValid() ? TEXT("arrancado") : TEXT("NO ARRANCO"));
+}
+
+void ADSPawn::CargarLista()
+{
+	Drones.Reset();
+	FDSDronInfo Basico;
+	Basico.Clave = TEXT("basico");
+	Basico.Nombre = TEXT("Dron de entrenamiento");
+	Basico.Categoria = TEXT("Entrenamiento");
+	Basico.Autor = TEXT("DroneSim");
+	Drones.Add(Basico);
+	FString Texto;
+	TSharedPtr<FJsonValue> Raiz;
+	if (!FFileHelper::LoadFileToString(Texto, *(FPaths::ProjectDir() / TEXT("Datos/drones.json")))
+		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Texto), Raiz) || !Raiz.IsValid() || Raiz->Type != EJson::Array)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("DRONESIM no se pudo leer Datos/drones.json: solo el dron basico"));
+		return;
+	}
+	int32 SinMalla = 0;
+	for (const TSharedPtr<FJsonValue>& V : Raiz->AsArray())
+	{
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (!V.IsValid() || !V->TryGetObject(O))
+		{
+			continue;
+		}
+		FDSDronInfo D;
+		(*O)->TryGetStringField(TEXT("clave"), D.Clave);
+		(*O)->TryGetStringField(TEXT("nombre"), D.Nombre);
+		(*O)->TryGetStringField(TEXT("categoria"), D.Categoria);
+		(*O)->TryGetStringField(TEXT("autor"), D.Autor);
+		(*O)->TryGetStringField(TEXT("licencia"), D.Licencia);
+		(*O)->TryGetStringField(TEXT("malla"), D.Malla);
+		double L = 0.5, A = 0.5, H = 0.2;
+		(*O)->TryGetNumberField(TEXT("largo_m"), L);
+		(*O)->TryGetNumberField(TEXT("ancho_m"), A);
+		(*O)->TryGetNumberField(TEXT("alto_m"), H);
+		D.MedidasM = FVector(L, A, H);
+		// solo los que ya estan importados a Unreal (herramientas/importar_drones.py)
+		if (D.Malla.IsEmpty() || !FPackageName::DoesPackageExist(D.Malla))
+		{
+			++SinMalla;
+			continue;
+		}
+		Drones.Add(D);
+	}
+	// por categoria (el basico primero), en el orden en que vienen
+	Drones.StableSort([](const FDSDronInfo& A, const FDSDronInfo& B)
+	{
+		return (A.Clave == TEXT("basico") ? FString() : A.Categoria) < (B.Clave == TEXT("basico") ? FString() : B.Categoria);
+	});
+	UE_LOG(LogTemp, Log, TEXT("DRONESIM lista: %d drones (%d sin importar)"), Drones.Num(), SinMalla);
+}
+
+void ADSPawn::Elegir(int32 Indice)
+{
+	if (Drones.Num() == 0 || Dron == nullptr)
+	{
+		return;
+	}
+	Elegido = (Indice % Drones.Num() + Drones.Num()) % Drones.Num();
+	const FDSDronInfo& D = Drones[Elegido];
+	UStaticMesh* Malla = nullptr;
+	if (!D.Malla.IsEmpty())
+	{
+		const FString Nombre = FPackageName::GetShortName(D.Malla);
+		Malla = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("%s.%s"), *D.Malla, *Nombre));
+	}
+	Dron->Poner(Malla, D.MedidasM);
+	// la camara exterior, a una distancia acorde con el tamano del dron
+	DistanciaM = FMath::Clamp((float)D.MedidasM.GetMax() * 5.f, 1.6f, 14.f);
+}
+
+void ADSPawn::TeclasMenu(const APlayerController* Pc)
+{
+	if (Pc->WasInputKeyJustPressed(EKeys::Down) || Pc->WasInputKeyJustPressed(EKeys::S) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Down))
+	{
+		Elegir(Elegido + 1);
+	}
+	if (Pc->WasInputKeyJustPressed(EKeys::Up) || Pc->WasInputKeyJustPressed(EKeys::W) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Up))
+	{
+		Elegir(Elegido - 1);
+	}
+	// derecha e izquierda: salta a la categoria siguiente o a la anterior
+	const bool bDer = Pc->WasInputKeyJustPressed(EKeys::Right) || Pc->WasInputKeyJustPressed(EKeys::PageDown) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right);
+	const bool bIzq = Pc->WasInputKeyJustPressed(EKeys::Left) || Pc->WasInputKeyJustPressed(EKeys::PageUp) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Left);
+	if ((bDer || bIzq) && Drones.Num() > 0)
+	{
+		const FString Cat = Drones[Elegido].Categoria;
+		int32 I = Elegido;
+		for (int32 K = 0; K < Drones.Num(); ++K)
+		{
+			I = (I + (bDer ? 1 : -1) + Drones.Num()) % Drones.Num();
+			if (Drones[I].Categoria != Cat)
+			{
+				break;
+			}
+		}
+		// (hacia atras: al primero de esa categoria)
+		while (bIzq && I > 0 && Drones[I - 1].Categoria == Drones[I].Categoria)
+		{
+			--I;
+		}
+		Elegir(I);
+	}
+	if (Pc->WasInputKeyJustPressed(EKeys::Tab) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))
+	{
+		CambiarEscenario();
+		return;
+	}
+	if (Pc->WasInputKeyJustPressed(EKeys::Enter) || Pc->WasInputKeyJustPressed(EKeys::SpaceBar) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Bottom))
+	{
+		bMenu = false;
+		Vista = 0;
+		MiradaYaw = MiradaPitch = 0.f;
+		OrdenPendiente = TEXT("reiniciar");
+		OrdenesAntes = 0xffffffffu;     // (la tecla que cerro el menu no cuenta como orden)
+	}
+}
+
+void ADSPawn::EnviarPalancas(const APlayerController* Pc)
+{
+	// Teclado: W/S subir y bajar, A/D girar, flechas avanzar/retroceder y a los lados, R/F camara; T despegar,
+	// L aterrizar, H volver a casa, M mision, G modo GPS/ATTI. Control de consola (modo 2): palanca izquierda subir/bajar
+	// y girar, derecha avanzar y a los lados, gatillos camara; A despegar, B aterrizar, Y casa, X mision, RB modo.
+	float Gases = 0.f, Guinada = 0.f, Cabeceo = 0.f, Alabeo = 0.f, CamaraEje = 0.f;
+	FString Orden = OrdenPendiente;
+	OrdenPendiente.Reset();
+	if (!bMenu)
+	{
+		auto Tecla = [Pc](const FKey& Mas, const FKey& Menos)
+		{
+			return (Pc->IsInputKeyDown(Mas) ? 1.f : 0.f) - (Pc->IsInputKeyDown(Menos) ? 1.f : 0.f);
+		};
+		auto Eje = [Pc](const FKey& K)
+		{
+			const float V = Pc->GetInputAnalogKeyState(K);
+			return FMath::Abs(V) < 0.12f ? 0.f : V;
+		};
+		Gases = FMath::Clamp(Tecla(EKeys::W, EKeys::S) + Eje(EKeys::Gamepad_LeftY), -1.f, 1.f);
+		Guinada = FMath::Clamp(Tecla(EKeys::D, EKeys::A) + Eje(EKeys::Gamepad_LeftX), -1.f, 1.f);
+		Cabeceo = FMath::Clamp(Tecla(EKeys::Up, EKeys::Down) + Eje(EKeys::Gamepad_RightY), -1.f, 1.f);
+		Alabeo = FMath::Clamp(Tecla(EKeys::Right, EKeys::Left) + Eje(EKeys::Gamepad_RightX), -1.f, 1.f);
+		CamaraEje = FMath::Clamp(Tecla(EKeys::R, EKeys::F) + Pc->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)
+			- Pc->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis), -1.f, 1.f);
+		const TCHAR* Nombres[5] = { TEXT("despegar"), TEXT("aterrizar"), TEXT("casa"), TEXT("mision"), TEXT("modo") };
+		const bool Pulsadas[5] = {
+			Pc->IsInputKeyDown(EKeys::T) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom),
+			Pc->IsInputKeyDown(EKeys::L) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Right),
+			Pc->IsInputKeyDown(EKeys::H) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Top),
+			Pc->IsInputKeyDown(EKeys::M) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
+			Pc->IsInputKeyDown(EKeys::G) || Pc->IsInputKeyDown(EKeys::Gamepad_RightShoulder) };
+		uint32 Mascara = 0;
+		for (int32 I = 0; I < 5; ++I)
+		{
+			if (Pulsadas[I])
+			{
+				Mascara |= 1u << I;
+				if ((OrdenesAntes & (1u << I)) == 0 && Orden.IsEmpty())
+				{
+					Orden = Nombres[I];     // solo al pulsar, no mientras se mantiene
+				}
+			}
+		}
+		OrdenesAntes = Mascara;
+	}
+	const double Ahora = FPlatformTime::Seconds();
+	if (Orden.IsEmpty() && Ahora - UltimoEnvio < 1.0 / 30.0)
+	{
+		return;
+	}
+	UltimoEnvio = Ahora;
+	const FString Nombre = Drones.IsValidIndex(Elegido) ? Drones[Elegido].Nombre.Replace(TEXT("\""), TEXT("")).Replace(TEXT("\\"), TEXT("")) : FString();
+	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\"}"),
+		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre));
+}
+
+void ADSPawn::Colocar(const FDSMuestra& M, float Dt)
+{
+	// (M.Pos ya viene en el mundo: Tick la pasa por la casa; los giros se pasan aqui)
+	const FTransform& Casa = DSCasa::T();
+	const float GiroCasa = Casa.Rotator().Yaw;
+	const FVector Pos = M.Pos + FVector(0.f, 0.f, ALTO_PLATAFORMA);
+	const FQuat Q = FRotator(M.Cabeceo, M.Rumbo + GiroCasa, M.Alabeo).Quaternion();
+	const FQuat Nivel = FRotator(0.f, M.Rumbo + GiroCasa, 0.f).Quaternion();
+	const FVector Centro = Pos + FVector(0.f, 0.f, Dron->Medidas.Z * 0.5f);
+	Dron->Actualizar(Pos, Q, M, Dt);
+	Dron->Ocultar(!bMenu && Vista == 0);
+	if (bMenu)
+	{
+		// eleccion de dron: la camara gira despacio alrededor del dron posado en la plataforma
+		GiroMenu = bCatalogo ? 215.f : GiroMenu + 14.f * Dt;
+		const float D = FMath::Clamp((float)Dron->Medidas.GetMax() * 2.3f, 45.f, 900.f);
+		const FVector Cam = Centro - FRotator(-16.f, GiroMenu + GiroCasa, 0.f).Vector() * D;
+		// (el dron queda a la derecha de la imagen: a la izquierda va la lista)
+		FRotator Hacia = (Centro - Cam).Rotation();
+		Hacia.Yaw -= 14.f;
+		SetActorLocationAndRotation(Cam, Hacia);
+		Camara->SetFieldOfView(60.f);
+		return;
+	}
+	Camara->SetFieldOfView(Vista == 1 ? 55.f : 78.f);
+	if (Vista == 0)
+	{
+		// la camara del dron: nivelada (no se inclina con el dron) y con el cabeceo del estabilizador
+		SetActorLocationAndRotation(Pos + Q.RotateVector(Dron->Lente), Nivel * FRotator((float)M.Gimbal + MiradaPitch, MiradaYaw, 0.f).Quaternion());
+	}
+	else if (Vista == 1)
+	{
+		// el operador: de pie 4 m detras de la casa, siguiendo al dron con la mirada (como se vuela de verdad)
+		const FVector Ojo = Casa.TransformPosition(FVector(-400.f, 0.f, 170.f));
+		FRotator Hacia = (Centro - Ojo).Rotation();
+		Hacia.Pitch = FMath::Clamp(Hacia.Pitch + MiradaPitch, -85.f, 85.f);
+		Hacia.Yaw += MiradaYaw;
+		SetActorLocationAndRotation(Ojo, Hacia);
+	}
+	else
+	{
+		// exterior: detras y un poco arriba, siguiendo el rumbo
+		const FRotator Orbita(-18.f + MiradaPitch, M.Rumbo + GiroCasa + MiradaYaw, 0.f);
+		FVector Cam = Centro - Orbita.Vector() * DistanciaM * 100.f;
+		Cam.Z = FMath::Max(Cam.Z, Casa.GetLocation().Z + 30.f);
+		SetActorLocationAndRotation(Cam, (Centro - Cam).Rotation());
+	}
+}
+
+void ADSPawn::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (bCambiando)
+	{
+		return;     // se esta abriendo el mapa del otro escenario
+	}
+	const APlayerController* Pc = Cast<APlayerController>(GetController());
+	Enlace.Leer();
+	if (Pc != nullptr)
+	{
+		if (bMenu)
+		{
+			TeclasMenu(Pc);
+		}
+		else
+		{
+			if (Pc->WasInputKeyJustPressed(EKeys::C) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_LeftShoulder))
+			{
+				Vista = (Vista + 1) % 3;
+				MiradaYaw = MiradaPitch = 0.f;
+			}
+			if (Pc->WasInputKeyJustPressed(EKeys::Escape) || Pc->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right))
+			{
+				bMenu = true;
+				OrdenPendiente = TEXT("reiniciar");
+			}
+			// mirar alrededor con el boton derecho del raton; la rueda acerca y aleja la camara exterior
+			if (Pc->IsInputKeyDown(EKeys::RightMouseButton))
+			{
+				float Dx = 0.f, Dy = 0.f;
+				Pc->GetInputMouseDelta(Dx, Dy);
+				MiradaYaw = FMath::Fmod(MiradaYaw + Dx * 2.f, 360.f);
+				MiradaPitch = FMath::Clamp(MiradaPitch + Dy * 2.f, -80.f, 80.f);
+			}
+			if (Pc->WasInputKeyJustPressed(EKeys::MiddleMouseButton))
+			{
+				MiradaYaw = MiradaPitch = 0.f;
+			}
+			if (Pc->WasInputKeyJustPressed(EKeys::MouseScrollUp))
+			{
+				DistanciaM = FMath::Max(1.2f, DistanciaM * 0.85f);
+			}
+			if (Pc->WasInputKeyJustPressed(EKeys::MouseScrollDown))
+			{
+				DistanciaM = FMath::Min(120.f, DistanciaM / 0.85f);
+			}
+		}
+		EnviarPalancas(Pc);
+	}
+	if (bCatalogo)
+	{
+		// cada dron: 2 s para que carguen sus texturas, captura, y al siguiente
+		const double Ahora = FPlatformTime::Seconds();
+		if (!bCapturado && Ahora > TCatalogo + 2.0)
+		{
+			bCapturado = true;
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Screenshots/cat_%02d.png"), Elegido), true, false);
+		}
+		else if (bCapturado && Ahora > TCatalogo + 2.6)
+		{
+			if (Elegido + 1 >= Drones.Num())
+			{
+				FGenericPlatformMisc::RequestExit(false);
+				bCatalogo = false;
+			}
+			else
+			{
+				Elegir(Elegido + 1);
+				TCatalogo = Ahora;
+				bCapturado = false;
+			}
+		}
+	}
+	FDSMuestra M;
+	bHayDatos = Enlace.Muestrear(FPlatformTime::Seconds() - 0.08, M);
+	if (!bHayDatos)
+	{
+		M = FDSMuestra();     // sin modelo de vuelo: el dron posado en casa (la eleccion de dron funciona igual)
+	}
+	// del marco del modelo de vuelo (la casa en el origen) al mundo
+	M.Pos = DSCasa::T().TransformPosition(M.Pos);
+	for (FDSMarca& Mc : M.Marcas)
+	{
+		Mc.Pos = DSCasa::T().TransformPosition(Mc.Pos);
+	}
+	Actual = M;
+	if (Cielo != nullptr)
+	{
+		FDSMTiempo Tm;
+		Tm.Hora = M.Hora;
+		Tm.Nubes = FMath::Clamp(M.Nubes, 0.0, 1.0);
+		Tm.BaseFt = 4500.0;
+		Tm.TopeFt = 6300.0;
+		Tm.VisibilidadM = 60000.0;
+		Cielo->Aplicar(Tm);
+	}
+	if (Dron != nullptr)
+	{
+		Colocar(M, DeltaSeconds);
+	}
+	if (Campo != nullptr)
+	{
+		Campo->PonerCielo(M.Hora, M.Nubes);
+		bool bObjetivo = false;
+		FVector Obj = FVector::ZeroVector;
+		for (const FDSMarca& Mc : M.Marcas)
+		{
+			if (Mc.Tipo == 3)
+			{
+				bObjetivo = true;
+				Obj = Mc.Pos;
+			}
+		}
+		Campo->PonerObjetivo(bObjetivo && !bMenu, Obj);
+	}
+}

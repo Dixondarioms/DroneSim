@@ -1,6 +1,6 @@
 """Modelo de vuelo del cuadricóptero y su piloto automático (simulador de operador de drones).
 
-Ejes NED: mundo (norte, este, abajo); cuerpo (adelante, derecha, abajo). Sin dependencias del simulador de AeroEscuela.
+Ejes NED: mundo (norte, este, abajo); cuerpo (adelante, derecha, abajo). Solo necesita NumPy.
 """
 import math
 

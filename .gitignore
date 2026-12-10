@@ -1,0 +1,12 @@
+# Unreal: lo que se genera al compilar y al usar el proyecto
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+__pycache__/
+# drones importados a Unreal: se regeneran desde modelos/ con herramientas/ (ver LEEME.md)
+# todo el contenido de Unreal queda fuera: los drones se regeneran con herramientas/ y el escenario de la
+# Base Sucre lleva fotos que no se pueden publicar
+Content/
