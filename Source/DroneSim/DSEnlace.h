@@ -24,6 +24,9 @@ struct FDSMuestra
 	int32 Wp = 0, WpTotal = 0, Sats = 0, Fin = 0;      // Fin: 0 en curso, 1 aprobado, 2 no aprobado
 	bool bCongelado = false;
 	FString Modo, Aviso, Ej, Linea;
+	/** "multirrotor" o un tipo de ala fija; su velocidad respecto al aire y la que pide el operador (m/s). */
+	FString Tipo;
+	double VelAire = 0.0, VObj = 0.0;
 	TArray<FDSMarca> Marcas;
 	double Hora = 10.0, Nubes = 0.2;
 };

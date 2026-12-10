@@ -15,6 +15,8 @@ class UCameraComponent;
 struct FDSDronInfo
 {
 	FString Clave, Nombre, Categoria, Autor, Licencia, Malla;
+	/** Con que modelo de vuelo va: "multirrotor", "ala", "male", "reaccion" o "merodeador" (simulador/ala_fija.py). */
+	FString Tipo = TEXT("multirrotor");
 	FVector MedidasM = FVector(0.55, 0.55, 0.17);
 };
 
@@ -54,6 +56,10 @@ public:
 	/** Altura del suelo (o del techo, o de la copa) bajo el dron, en metros sobre la casa: va al modelo de vuelo. */
 	double SueloM = 0.0;
 
+	/** El dron elegido es de ala fija: sale de la pista. Y el rumbo de esa pista (grados, 0 = norte), para el modelo de vuelo. */
+	bool bEnPista = false;
+	double RumboPista = 0.0;
+
 	/** true en un escenario real (la Base Sucre); false en el campo de entrenamiento. */
 	bool bReal = false;
 
@@ -85,6 +91,8 @@ private:
 	void Colocar(const FDSMuestra& M, float Dt);
 	void ArrancarModelo();
 	void PrepararEscenarioReal();
+	/** Pone la casa: la plataforma (multirrotores) o la cabecera de la pista (ala fija). */
+	void SituarCasa(bool bEnPista);
 	void CambiarEscenario();
 	double SueloBajo(const FVector& MundoCm) const;
 

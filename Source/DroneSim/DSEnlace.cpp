@@ -95,6 +95,9 @@ bool FDSEnlace::Interpretar(const FString& Json, FDSMuestra& M)
 	M.Nubes = Numero(O, TEXT("nubes"), 0.2);
 	O->TryGetBoolField(TEXT("congelado"), M.bCongelado);
 	O->TryGetStringField(TEXT("modo"), M.Modo);
+	O->TryGetStringField(TEXT("tipo"), M.Tipo);
+	M.VelAire = Numero(O, TEXT("vel_aire"), 0.0);
+	M.VObj = Numero(O, TEXT("v_obj"), 0.0);
 	O->TryGetStringField(TEXT("aviso"), M.Aviso);
 	O->TryGetStringField(TEXT("ej"), M.Ej);
 	O->TryGetStringField(TEXT("linea"), M.Linea);

@@ -71,10 +71,7 @@ void ADSPawn::BeginPlay()
 		PrepararEscenarioReal();
 	}
 	Campo = GetWorld()->SpawnActor<ADSCampo>();
-	if (Campo != nullptr)
-	{
-		Campo->Situar(bReal);
-	}
+	SituarCasa(false);
 	Dron = GetWorld()->SpawnActor<ADSDron>();
 	Enlace.Abrir();
 	CargarLista();
@@ -142,30 +139,55 @@ void ADSPawn::PrepararEscenarioReal()
 	W->SpawnActor<ADSMZonaActor>();       // la foto de detalle del suelo de la base
 	W->SpawnActor<ADSMPastoActor>();      // pasto alrededor de la camara
 	Cielo = W->SpawnActor<ADSMCieloActor>();
-	// La casa: -casa=<este>,<norte> en metros desde el centro de la base; apoyada en el terreno (rayo hacia abajo
-	// contra el relieve) y un palmo mas arriba, porque la foto de detalle del suelo va 22 cm sobre el.
-	FVector2D Donde(CASA_ESTE_M, CASA_NORTE_M);
-	FString Texto, Este, Norte;
-	if (FParse::Value(FCommandLine::Get(), TEXT("casa="), Texto, false) && Texto.Split(TEXT(","), &Este, &Norte))
+}
+
+void ADSPawn::SituarCasa(bool bPista)
+{
+	bEnPista = bPista;
+	RumboPista = 0.0;
+	DSCasa::T() = FTransform::Identity;
+	if (bReal)
 	{
-		Donde = FVector2D(FCString::Atod(*Este), FCString::Atod(*Norte));
+		// Multirrotores: la plataforma, en -casa=<este>,<norte> (m desde el centro de la base). Ala fija: 150 m dentro
+		// de la pista principal de la Base Sucre desde su cabecera oeste, mirando a lo largo (rumbo 105).
+		const FVector2D Cabecera(-1326.3, 338.2), Fin(696.9, -188.8);     // (este, norte) en m
+		FVector2D Donde(CASA_ESTE_M, CASA_NORTE_M);
+		FString Texto, Este, Norte;
+		if (bPista)
+		{
+			const FVector2D Eje = (Fin - Cabecera).GetSafeNormal();
+			Donde = Cabecera + Eje * 150.0;
+			RumboPista = FMath::RadiansToDegrees(FMath::Atan2(Eje.X, Eje.Y));
+		}
+		else if (FParse::Value(FCommandLine::Get(), TEXT("casa="), Texto, false) && Texto.Split(TEXT(","), &Este, &Norte))
+		{
+			Donde = FVector2D(FCString::Atod(*Este), FCString::Atod(*Norte));
+		}
+		FVector Suelo(Donde.X * 100.0, -Donde.Y * 100.0, 0.0);
+		FHitResult Toque;
+		FCollisionQueryParams Q(TEXT("DSCasa"), /*bTraceComplex=*/true);
+		Q.AddIgnoredActor(this);
+		Q.AddIgnoredActor(Dron);
+		Q.AddIgnoredActor(Campo);
+		if (GetWorld()->LineTraceSingleByChannel(Toque, Suelo + FVector(0, 0, 200000.0), Suelo - FVector(0, 0, 200000.0), ECC_Visibility, Q))
+		{
+			Suelo.Z = Toque.ImpactPoint.Z;
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("DRONESIM casa: el rayo no encontro el terreno en %.0f E, %.0f N"), Donde.X, Donde.Y);
+		}
+		// (un palmo mas arriba: la foto de detalle del suelo va 22 cm sobre el relieve)
+		Suelo.Z += 26.0;
+		DSCasa::T() = FTransform(FRotator(0.f, -90.f, 0.f), Suelo);
+		DSMMundo::ZonaCm() = FVector::ZeroVector;
+		UE_LOG(LogTemp, Log, TEXT("DRONESIM casa en %.0f m E, %.0f m N, suelo a %.1f m, %s"), Donde.X, Donde.Y, Suelo.Z / 100.0,
+			bPista ? TEXT("en la pista") : TEXT("en la plataforma"));
 	}
-	FVector Suelo(Donde.X * 100.0, -Donde.Y * 100.0, 0.0);
-	FHitResult Toque;
-	FCollisionQueryParams Q(TEXT("DSCasa"), /*bTraceComplex=*/true);
-	if (W->LineTraceSingleByChannel(Toque, Suelo + FVector(0, 0, 200000.0), Suelo - FVector(0, 0, 200000.0), ECC_Visibility, Q))
+	if (Campo != nullptr)
 	{
-		Suelo.Z = Toque.ImpactPoint.Z;
+		Campo->Situar(bReal, bPista);
 	}
-	else
-	{
-		UE_LOG(LogTemp, Warning, TEXT("DRONESIM casa: el rayo no encontro el terreno en %.0f E, %.0f N"), Donde.X, Donde.Y);
-	}
-	Suelo.Z += 26.0;
-	DSCasa::T() = FTransform(FRotator(0.f, -90.f, 0.f), Suelo);
-	DSMMundo::ZonaCm() = FVector::ZeroVector;
-	UE_LOG(LogTemp, Log, TEXT("DRONESIM casa en %.0f m E, %.0f m N, suelo a %.1f m (%s)"), Donde.X, Donde.Y, Suelo.Z / 100.0,
-		Toque.GetActor() != nullptr ? *Toque.GetActor()->GetName() : TEXT("sin toque"));
 }
 
 double ADSPawn::SueloBajo(const FVector& MundoCm) const
@@ -178,7 +200,7 @@ double ADSPawn::SueloBajo(const FVector& MundoCm) const
 		return 0.0;
 	}
 	const FVector Casa = DSCasa::T().GetLocation();
-	if (FVector::DistSquared2D(MundoCm, Casa) < FMath::Square(120.0))
+	if (!bEnPista && FVector::DistSquared2D(MundoCm, Casa) < FMath::Square(120.0))
 	{
 		return 0.0;     // la plataforma
 	}
@@ -267,6 +289,7 @@ void ADSPawn::CargarLista()
 		(*O)->TryGetStringField(TEXT("autor"), D.Autor);
 		(*O)->TryGetStringField(TEXT("licencia"), D.Licencia);
 		(*O)->TryGetStringField(TEXT("malla"), D.Malla);
+		(*O)->TryGetStringField(TEXT("tipo"), D.Tipo);
 		double L = 0.5, A = 0.5, H = 0.2;
 		(*O)->TryGetNumberField(TEXT("largo_m"), L);
 		(*O)->TryGetNumberField(TEXT("ancho_m"), A);
@@ -296,6 +319,10 @@ void ADSPawn::Elegir(int32 Indice)
 	}
 	Elegido = (Indice % Drones.Num() + Drones.Num()) % Drones.Num();
 	const FDSDronInfo& D = Drones[Elegido];
+	if ((D.Tipo != TEXT("multirrotor")) != bEnPista)
+	{
+		SituarCasa(D.Tipo != TEXT("multirrotor"));
+	}
 	UStaticMesh* Malla = nullptr;
 	if (!D.Malla.IsEmpty())
 	{
@@ -304,7 +331,7 @@ void ADSPawn::Elegir(int32 Indice)
 	}
 	Dron->Poner(Malla, D.MedidasM);
 	// la camara exterior, a una distancia acorde con el tamano del dron
-	DistanciaM = FMath::Clamp((float)D.MedidasM.GetMax() * 5.f, 1.6f, 14.f);
+	DistanciaM = FMath::Clamp((float)D.MedidasM.GetMax() * (bEnPista ? 3.2f : 5.f), 1.6f, 140.f);
 }
 
 void ADSPawn::TeclasMenu(const APlayerController* Pc)
@@ -412,7 +439,7 @@ void ADSPawn::EnviarPalancas(const APlayerController* Pc)
 			bDespego = true;
 			Orden = TEXT("despegar");
 		}
-		Cabeceo = T > PruebaS + 8.f ? 1.f : 0.f;
+		Cabeceo = T > PruebaS + 8.f && !bEnPista ? 1.f : 0.f;
 		static float Ultimo = 0.f;
 		if (T - Ultimo > 2.f && T > PruebaS)
 		{
@@ -427,8 +454,10 @@ void ADSPawn::EnviarPalancas(const APlayerController* Pc)
 	}
 	UltimoEnvio = Ahora;
 	const FString Nombre = Drones.IsValidIndex(Elegido) ? Drones[Elegido].Nombre.Replace(TEXT("\""), TEXT("")).Replace(TEXT("\\"), TEXT("")) : FString();
-	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f}"),
-		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre, SueloM));
+	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f,\"tipo\":\"%s\",\"env\":%.2f,\"pista\":%.1f}"),
+		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre, SueloM,
+		Drones.IsValidIndex(Elegido) ? *Drones[Elegido].Tipo : TEXT("multirrotor"),
+		Drones.IsValidIndex(Elegido) ? FMath::Max(Drones[Elegido].MedidasM.X, Drones[Elegido].MedidasM.Y) : 0.5, RumboPista));
 }
 
 void ADSPawn::Colocar(const FDSMuestra& M, float Dt)
@@ -446,7 +475,7 @@ void ADSPawn::Colocar(const FDSMuestra& M, float Dt)
 	{
 		// eleccion de dron: la camara gira despacio alrededor del dron posado en la plataforma
 		GiroMenu = bCatalogo ? 215.f : GiroMenu + 14.f * Dt;
-		const float D = FMath::Clamp((float)Dron->Medidas.GetMax() * 2.3f, 45.f, 900.f);
+		const float D = FMath::Clamp((float)Dron->Medidas.GetMax() * (bEnPista ? 1.5f : 2.3f), 45.f, 9000.f);
 		const FVector Cam = Centro - FRotator(-16.f, GiroMenu + GiroCasa, 0.f).Vector() * D;
 		// (el dron queda a la derecha de la imagen: a la izquierda va la lista)
 		FRotator Hacia = (Centro - Cam).Rotation();
@@ -535,7 +564,7 @@ void ADSPawn::Tick(float DeltaSeconds)
 			}
 			if (Pc->WasInputKeyJustPressed(EKeys::MouseScrollDown))
 			{
-				DistanciaM = FMath::Min(120.f, DistanciaM / 0.85f);
+				DistanciaM = FMath::Min(600.f, DistanciaM / 0.85f);
 			}
 		}
 		EnviarPalancas(Pc);

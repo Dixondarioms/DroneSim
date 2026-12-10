@@ -3,9 +3,10 @@
 Simulador de operador de drones para entrenamiento, hecho en Unreal Engine 5. Se elige un dron de la biblioteca, se
 vuela en un campo de entrenamiento y un instructor dirige la sesión con ejercicios evaluados y fallas.
 
-**Estado: primer prototipo.** Vuelan los multirrotores (49 modelos de la biblioteca más un dron básico de
-entrenamiento) con un modelo de vuelo de cuadricóptero. Los de ala fija, a reacción y merodeadores están en la
-biblioteca pero todavía no en el simulador: necesitan su propio modelo de vuelo.
+**Estado: prototipo.** Vuelan 103 modelos de la biblioteca más un dron básico de entrenamiento: los multirrotores
+y helicópteros con un modelo de vuelo de cuadricóptero, y los de ala fija (tácticos, MALE/HALE, a reacción y
+merodeadores) con un modelo de avión a la escala de cada uno, que sale de la pista y vuelve a ella. Los ejercicios
+con nota son, por ahora, solo para multirrotor.
 
 ## Qué trae
 

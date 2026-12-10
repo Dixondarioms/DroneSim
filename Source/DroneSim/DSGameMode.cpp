@@ -296,7 +296,23 @@ namespace
 		L.Caja(AnchoRef - 158.f, 30.f, 6.f, 14.f, FLinearColor(1.f, 1.f, 1.f, 0.9f));
 		L.Texto(FString::Printf(TEXT("%.0f %%"), Bat), AnchoRef - 36.f, 20.f, 1.6f, ColorBat, 2);
 		// que teclas sirven ahora
-		if (M.Modo == TEXT("ARMADO") || M.Modo == TEXT("EN TIERRA"))
+		const bool bAla = !M.Tipo.IsEmpty() && M.Tipo != TEXT("multirrotor");
+		if (bAla)
+		{
+			if (M.Modo == TEXT("ARMADO") || M.Modo == TEXT("EN TIERRA"))
+			{
+				L.Texto(TEXT("T  DESPEGAR        M  MISION AUTOMATICA        C  VISTA        ESC  CAMBIAR DE DRON"), Cx, 880.f, 1.3f, Ambar, 1);
+			}
+			else if (M.Modo == TEXT("MANUAL"))
+			{
+				L.Texto(TEXT("FLECHAS  ALABEO Y MORRO      W / S  VELOCIDAD      G  ESPERA EN CIRCULO      H  REGRESO      L  ATERRIZAR      M  MISION"), Cx, 940.f, 1.0f, Tenue, 1);
+			}
+			else if (M.Modo != TEXT("ACCIDENTE"))
+			{
+				L.Texto(TEXT("VUELO AUTOMATICO: AL MOVER LAS FLECHAS TOMAS EL MANDO"), Cx, 940.f, 1.0f, Tenue, 1);
+			}
+		}
+		else if (M.Modo == TEXT("ARMADO") || M.Modo == TEXT("EN TIERRA"))
 		{
 			L.Texto(TEXT("T  DESPEGAR        M  MISION AUTOMATICA        C  VISTA        ESC  CAMBIAR DE DRON"), Cx, 880.f, 1.3f, Ambar, 1);
 		}
@@ -328,8 +344,17 @@ namespace
 		L.Texto(FString::Printf(TEXT("%.0f m"), M.CasaM), 76.f, 1080.f - 86.f, 2.1f, Blanco);
 		L.Texto(TEXT("H"), 300.f, 1080.f - 78.f, 1.3f, Ambar);
 		L.Texto(FString::Printf(TEXT("%.1f m"), M.AltoM), 336.f, 1080.f - 86.f, 2.1f, Blanco);
-		L.Texto(TEXT("VH"), Cx - 250.f, 1080.f - 78.f, 1.3f, Ambar);
-		L.Texto(FString::Printf(TEXT("%.1f m/s"), M.VelMs), Cx - 200.f, 1080.f - 86.f, 2.1f, Blanco);
+		if (bAla)
+		{
+			// ala fija: la velocidad respecto al aire, y la que pide el operador
+			L.Texto(TEXT("VEL"), Cx - 270.f, 1080.f - 78.f, 1.3f, Ambar);
+			L.Texto(FString::Printf(TEXT("%.0f km/h"), M.VelAire * 3.6), Cx - 200.f, 1080.f - 86.f, 2.1f, Blanco);
+		}
+		else
+		{
+			L.Texto(TEXT("VH"), Cx - 250.f, 1080.f - 78.f, 1.3f, Ambar);
+			L.Texto(FString::Printf(TEXT("%.1f m/s"), M.VelMs), Cx - 200.f, 1080.f - 86.f, 2.1f, Blanco);
+		}
 		L.Texto(TEXT("VV"), Cx + 40.f, 1080.f - 78.f, 1.3f, Ambar);
 		L.Texto(FString::Printf(TEXT("%+.1f m/s"), M.VzMs), Cx + 90.f, 1080.f - 86.f, 2.1f, Blanco);
 		if (P.Drones.IsValidIndex(P.Elegido))

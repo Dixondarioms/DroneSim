@@ -90,6 +90,11 @@ void ADSDron::Poner(UStaticMesh* Malla, const FVector& MedidasM)
 		Medidas = MedidasM * 100.0;
 		// la camara: delante y un poco por debajo de la mitad de la altura (donde suelen llevarla)
 		Lente = FVector(Medidas.X * 0.5f + 3.f, 0.f, Medidas.Z * 0.35f);
+		if (Medidas.GetMax() > 150.f)
+		{
+			// los aviones llevan la camara en una torreta bajo el morro
+			Lente = FVector(Medidas.X * 0.30f, 0.f, Medidas.Z * 0.15f);
+		}
 	}
 	else
 	{

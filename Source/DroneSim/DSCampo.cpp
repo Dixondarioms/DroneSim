@@ -124,7 +124,7 @@ UInstancedStaticMeshComponent* ADSCampo::Grupo(const TCHAR* Forma, const FName& 
 	return C;
 }
 
-void ADSCampo::Situar(bool bEscenarioReal)
+void ADSCampo::Situar(bool bEscenarioReal, bool bEnPista)
 {
 	if (!bEscenarioReal)
 	{
@@ -135,7 +135,8 @@ void ADSCampo::Situar(bool bEscenarioReal)
 	for (UInstancedStaticMeshComponent* G : Grupos)
 	{
 		const FString N = G->GetName();
-		G->SetVisibility(N == TEXT("CasaFuera") || N == TEXT("CasaCentro"));
+		// (los de ala fija salen de la pista: sin plataforma)
+		G->SetVisibility(!bEnPista && (N == TEXT("CasaFuera") || N == TEXT("CasaCentro")));
 	}
 	// el cielo que puso BeginPlay sobra: el mapa trae el suyo
 	for (AActor* A : Cielo)

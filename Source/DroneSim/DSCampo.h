@@ -28,7 +28,7 @@ public:
 	 * En un escenario real solo quedan la plataforma de casa y el objetivo, puestos donde este la casa (DSCasa); el
 	 * terreno, los obstaculos y el cielo los pone el escenario.
 	 */
-	void Situar(bool bEscenarioReal);
+	void Situar(bool bEscenarioReal, bool bEnPista);
 
 	/** Hora del dia (0-24) y nubosidad (0-1): mueve el sol. */
 	void PonerCielo(double Hora, double Nubes);

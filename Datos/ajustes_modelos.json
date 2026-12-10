@@ -1,12 +1,4 @@
 {
- "d_50997d0d73": {
-  "omitir": true,
-  "nota": "METIS - UAV Interceptor by TYTAN Technologies: ala fija: espera su modelo de vuelo"
- },
- "d_7adb2cb857": {
-  "omitir": true,
-  "nota": "OCTOPUS Tailsitter TAF drone: despega de cola: espera su modelo de vuelo"
- },
  "d_e3f150488a": {
   "tamano_m": 1.2,
   "nombre": "Octocóptero con carga (DJI)"

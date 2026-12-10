@@ -27,6 +27,7 @@ PROYECTO = os.path.dirname(AQUI)
 sys.path.insert(0, AQUI)
 
 import ejercicios  # noqa: E402
+from ala_fija import PERFILES, VueloAla  # noqa: E402
 from instructor import Instructor  # noqa: E402
 from modelo import G, Dron, Piloto, Viento  # noqa: E402
 
@@ -51,6 +52,10 @@ class Palancas:
         self.en_menu = False
         self.suelo = 0.0                     # altura del terreno bajo el dron que mide la vista (m sobre la casa)
         self.dron = ""                       # el dron elegido en Unreal (va al registro del alumno)
+        # qué vuela: "multirrotor" o un tipo de ala fija (ala_fija.PERFILES), su envergadura y el rumbo de la pista
+        self.tipo = os.environ.get("DRON_TIPO", "multirrotor")
+        self.env = float(os.environ.get("DRON_ENV", "2.5"))
+        self.pista = float(os.environ.get("DRON_PISTA", "0"))
         self.sock = None
         self.mando = None
         self.mapa = None
@@ -122,6 +127,9 @@ class Palancas:
                 self.en_menu = bool(d.get("menu", False))
                 self.dron = str(d.get("dron", ""))[:60]
                 self.suelo = max(-500.0, min(4000.0, float(d.get("suelo", 0.0))))
+                self.tipo = str(d.get("tipo", "multirrotor"))
+                self.env = max(0.2, min(80.0, float(d.get("env", self.env))))
+                self.pista = float(d.get("pista", self.pista))
                 self.hubo_vista = True
             except (ValueError, TypeError, AttributeError):
                 continue
@@ -166,6 +174,9 @@ class Simulador:
         self.piloto = Piloto(self.dron)
         self.viento = Viento(self.rumbo_base + 40.0, 4.0)
         self.palancas = Palancas()
+        self.ala = None                      # el piloto de ala fija (ala_fija.VueloAla) cuando el dron elegido lo es
+        self.vehiculo_puesto = ("multirrotor", 0.0, 0.0)
+        self.viento_actual = np.zeros(3)
         self.instructor = None
         self.mision = [(self.local(260, 0, 45), 10.0), (self.local(500, 105, 60), 11.0), (self.local(640, -25, 50), 9.0),
                        (self.local(300, -85, 35), 11.0)]
@@ -195,8 +206,34 @@ class Simulador:
         d = np.asarray(pos[:2], float) - self.casa[:2]
         return float(d @ self.eje_a), float(d @ self.eje_b), -float(pos[2])
 
+    def vehiculo(self):
+        """Lo que vuela ahora: el cuadricóptero o el avión."""
+        return self.ala.av if self.ala is not None else self.dron
+
     def dist_casa(self):
-        return float(np.hypot(*(self.dron.pos[:2] - self.casa[:2])))
+        return float(np.hypot(*(self.vehiculo().pos[:2] - self.casa[:2])))
+
+    def poner_vehiculo(self):
+        """Cambia de modelo de vuelo cuando el operador elige otro tipo de dron (o uno de otro tamaño)."""
+        p = self.palancas
+        pedido = (p.tipo if p.tipo in PERFILES else "multirrotor", round(p.env, 2), round(p.pista, 1))
+        if pedido[0] == "multirrotor":
+            pedido = ("multirrotor", 0.0, 0.0)
+        if pedido == self.vehiculo_puesto:
+            return
+        self.vehiculo_puesto = pedido
+        self.ej = None
+        self.demo = False
+        self.fallas = dict.fromkeys(self.fallas, False)
+        if pedido[0] == "multirrotor":
+            self.ala = None
+            self.colocar_en_tierra()
+        else:
+            self._limpiar()
+            self.ala = VueloAla(self, *pedido)
+            av = self.ala.av
+            print(f"ala fija: {pedido[0]}, envergadura {av.b:.1f} m, {av.MASA:.0f} kg, pérdida {av.vs * 3.6:.0f} km/h, "
+                  f"crucero {av.v_crucero * 3.6:.0f} km/h, pista {pedido[2]:.0f}", flush=True)
 
     # --- colocar el dron ---
     def _limpiar(self):
@@ -228,6 +265,15 @@ class Simulador:
 
     # --- ejercicios y registro ---
     def iniciar_ejercicio(self, clave, demo=False):
+        if self.ala is not None:
+            # los ejercicios con nota son de multirrotor; con un ala fija, vuelo libre desde la pista
+            if clave:
+                self.aviso_tmp = ("EJERCICIOS: SOLO CON MULTIRROTOR", self.t + 4.0)
+            self.fallas = dict.fromkeys(self.fallas, False)
+            self.congelado = False
+            self.ej = None
+            self.ala.colocar()
+            return
         self.fallas = dict.fromkeys(self.fallas, False)
         self.dron.limite[:] = 1.0
         self.dron.gasto = 1.0
@@ -302,8 +348,10 @@ class Simulador:
         elif c == "falla" and o.get("f") in self.fallas:
             self.fallas[o["f"]] = not self.fallas[o["f"]]
         elif c == "bateria":
-            self.dron.energia = self.dron.BATERIA_WH * max(1.0, min(100.0, float(o.get("pct", 50)))) / 100.0
+            self.vehiculo().energia = self.vehiculo().BATERIA_WH * max(1.0, min(100.0, float(o.get("pct", 50)))) / 100.0
             self.regreso_automatico = self.aterrizaje_forzoso = False
+            if self.ala is not None:
+                self.ala.regreso_automatico = False
         elif c == "viento":
             self.viento.poner(self.rumbo_base + float(o.get("dir", 0)), min(40.0, float(o.get("kt", 0))))
         elif c == "hora":
@@ -326,9 +374,14 @@ class Simulador:
         ej = dict(self.palancas.ejes)
         if self.orden_pendiente:
             orden_op, self.orden_pendiente = self.orden_pendiente, ""
+        self.poner_vehiculo()
         if self.congelado:
             return
         self.t_ej += dt
+        if self.ala is not None:
+            self.viento_actual = self.viento.paso(dt)
+            self.ala.paso(dt, orden_op, ej)
+            return
         gps = not self.fallas["sin_gps"]
         d.limite[0] = 0.55 if self.fallas["motor"] else 1.0
         en_aire = not d.en_tierra
@@ -529,11 +582,15 @@ class Simulador:
 
     # --- lo que se manda a la vista y al instructor ---
     def nombre_modo(self):
+        if self.ala is not None:
+            return self.modo
         if self.modo == "MANUAL":
             return "MANUAL ATTI" if (self.atti or self.fallas["sin_gps"]) else "MANUAL GPS"
         return self.modo
 
     def avisos(self):
+        if self.ala is not None:
+            return self.ala.avisos()
         a = []
         if self.modo == "ACCIDENTE":
             a.append("ACCIDENTE")
@@ -556,16 +613,21 @@ class Simulador:
         return "   ".join(a[:2])
 
     def datagrama(self):
-        d = self.dron
+        d = self.vehiculo()
+        mis = self.ala.mision if self.ala is not None else [m[0] for m in self.mision]
         rumbo, cabeceo, alabeo = d.angulos()
         a, b, alto = self.a_local(d.pos)
         vh = float(np.hypot(d.vel[0], d.vel[1]))
-        wp_m = float(np.linalg.norm(self.mision[self.wp][0] - d.pos)) if self.modo == "MISION" else 0.0
+        wp_m = float(np.linalg.norm(mis[self.wp] - d.pos)) if self.modo == "MISION" else 0.0
         marcas = []
         if self.ej is not None and self.ej.resultado is None:
             for p, radio, tipo in self.ej.marcas(self)[:6]:
                 ma, mb, mh = self.a_local(p)
                 marcas.append([round(ma, 2), round(mb, 2), round(mh, 2), radio, TIPOS_MARCA.get(tipo, 0)])
+        if self.ala is not None:
+            for p, radio, tipo in self.ala.marcas()[:6]:
+                ma, mb, mh = self.a_local(p)
+                marcas.append([round(ma, 1), round(mb, 1), round(mh, 1), radio, TIPOS_MARCA.get(tipo, 0)])
         res = self.ej.resultado if self.ej is not None else None
         return {
             "t": round(self.t, 3), "pos": [round(a, 3), round(b, 3), round(alto, 3)],
@@ -573,16 +635,18 @@ class Simulador:
             "rpm": [round(x, 0) for x in d.rpm()], "en_tierra": bool(d.en_tierra),
             "bateria": round(d.bateria(), 1), "casa_m": round(self.dist_casa(), 1), "alto_m": round(alto, 1), "agl_m": round(alto - d.suelo, 1),
             "vel_ms": round(vh, 1), "vz_ms": round(-float(d.vel[2]), 1), "gimbal": round(self.gimbal, 1),
-            "modo": self.nombre_modo(), "wp": self.wp + 1, "wp_total": len(self.mision), "wp_m": round(wp_m, 0),
+            "modo": self.nombre_modo(), "wp": self.wp + 1, "wp_total": len(mis), "wp_m": round(wp_m, 0),
             "sats": 0 if self.fallas["sin_gps"] else 17, "senal": 0 if self.fallas["sin_senal"] else 100,
             "t_vuelo": round(self.t - self.t_despegue, 0) if self.t_despegue is not None else 0.0,
             "aviso": self.avisos(), "ej": (self.ej.nombre.upper() + (" (DEMOSTRACION)" if self.demo else "")) if self.ej else "",
             "linea": self.ej.linea if self.ej else "", "fin": 0 if res is None else (1 if res["aprobado"] else 2),
+            "tipo": self.vehiculo_puesto[0], "vel_aire": round(float(getattr(d, "V", vh)), 1),
+            "v_obj": round(self.ala.v_obj, 1) if self.ala is not None else 0.0,
             "congelado": bool(self.congelado), "marcas": marcas, "hora": self.hora, "nubes": self.nubes,
         }
 
     def estado(self):
-        d = self.dron
+        d = self.vehiculo()
         a, b, h = self.a_local(d.pos)
         marcas = []
         if self.ej is not None:
@@ -644,14 +708,14 @@ def main():
             if sim.instructor is not None:
                 sim.instructor.poner_estado(sim.estado())
             if sim.ej is not None and sim.ej.resultado is None and paso % 96 == 0 and not sim.congelado:
-                a, b, h = sim.a_local(sim.dron.pos)
+                a, b, h = sim.a_local(sim.vehiculo().pos)
                 sim.traza.append([round(sim.t_ej, 1), round(a, 1), round(b, 1), round(h, 1)])
             # Unreal se cerró (dejó de mandar): este programa termina con él
             if sim.palancas.hubo_vista and sim.t - sim.palancas.ultimo > 15.0:
                 print("Unreal dejó de responder: fin")
                 break
         if paso % (240 * (5 if RAPIDO else 15)) == 0:
-            d = sim.dron
+            d = sim.vehiculo()
             a, b, h = sim.a_local(d.pos)
             print(f"t={t:5.0f} s  {sim.nombre_modo():12s} a {a:6.1f} b {b:6.1f} alto {h:5.1f}  vel {np.hypot(d.vel[0], d.vel[1]):4.1f}  "
                   f"bat {d.bateria():4.1f} %  {sim.ej.linea if sim.ej else ''}  {sim.avisos()}", flush=True)
@@ -665,7 +729,7 @@ def main():
             falta = t0 + paso * dt - time.perf_counter()
             if falta > 0:
                 time.sleep(falta)
-    print(f"fin: {enviados} datagramas; modo {sim.nombre_modo()}, a {sim.dist_casa():.1f} m de casa, batería {sim.dron.bateria():.1f} %")
+    print(f"fin: {enviados} datagramas; modo {sim.nombre_modo()}, a {sim.dist_casa():.1f} m de casa, batería {sim.vehiculo().bateria():.1f} %")
 
 
 if __name__ == "__main__":
