@@ -1,6 +1,6 @@
 # DroneSim
 
-Simulador de vuelo de drones para entrenamiento. Este repositorio contiene, por ahora, la biblioteca de modelos 3D: **125 drones y accesorios en formato GLB** (1894.5 MB), clasificados por tipo.
+Simulador de vuelo de drones para entrenamiento. Este repositorio contiene el primer prototipo del simulador ([`simulador/`](simulador/LEEME.md) y [`unreal/`](unreal/LEEME.md); todavía no corre solo) y la biblioteca de modelos 3D: **125 drones y accesorios en formato GLB** (1894.5 MB), clasificados por tipo.
 
 ## Estructura
 

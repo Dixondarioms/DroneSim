@@ -1,0 +1,654 @@
+diff --git a/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.cpp b/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.cpp
+index e3116d0..b411a01 100644
+--- a/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.cpp
++++ b/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.cpp
+@@ -96,2 +96,49 @@ bool FAeroEnlaceUdp::Interpretar(const FString& Json, FAeroMuestra& M)
+ 	}
++	const TSharedPtr<FJsonObject>* Dron = nullptr;
++	if (O->TryGetObjectField(TEXT("dron"), Dron))
++	{
++		M.DronBateria = Numero(*Dron, TEXT("bateria"), 100.0);
++		M.DronCasaM = Numero(*Dron, TEXT("casa_m"));
++		M.DronAltoM = Numero(*Dron, TEXT("alto_m"));
++		M.DronVelMs = Numero(*Dron, TEXT("vel_ms"));
++		M.DronVzMs = Numero(*Dron, TEXT("vz_ms"));
++		M.DronGimbal = Numero(*Dron, TEXT("gimbal"));
++		M.DronWpM = Numero(*Dron, TEXT("wp_m"));
++		M.DronTVuelo = Numero(*Dron, TEXT("t_vuelo"));
++		M.DronWp = (int32)Numero(*Dron, TEXT("wp"));
++		M.DronWpTotal = (int32)Numero(*Dron, TEXT("wp_total"));
++		M.DronSats = (int32)Numero(*Dron, TEXT("sats"));
++		(*Dron)->TryGetStringField(TEXT("modo"), M.DronModo);
++		M.DronSenal = Numero(*Dron, TEXT("senal"), 100.0);
++		M.DronFin = (int32)Numero(*Dron, TEXT("fin"));
++		(*Dron)->TryGetBoolField(TEXT("congelado"), M.bDronCongelado);
++		(*Dron)->TryGetStringField(TEXT("aviso"), M.DronAviso);
++		(*Dron)->TryGetStringField(TEXT("ej"), M.DronEj);
++		(*Dron)->TryGetStringField(TEXT("linea"), M.DronLinea);
++		const TArray<TSharedPtr<FJsonValue>>* Lista = nullptr;
++		if ((*Dron)->TryGetArrayField(TEXT("casa"), Lista) && Lista->Num() >= 3)
++		{
++			M.DronCasaLat = (*Lista)[0]->AsNumber();
++			M.DronCasaLon = (*Lista)[1]->AsNumber();
++			M.DronRumboBase = (*Lista)[2]->AsNumber();
++			M.bDronCasa = true;
++		}
++		if ((*Dron)->TryGetArrayField(TEXT("marcas"), Lista))
++		{
++			for (const TSharedPtr<FJsonValue>& V : *Lista)
++			{
++				const TArray<TSharedPtr<FJsonValue>>* P = nullptr;
++				if (V.IsValid() && V->TryGetArray(P) && P->Num() >= 5 && M.DronMarcas.Num() < 8)
++				{
++					FAeroMuestra::FMarca Marca;
++					Marca.Lat = (*P)[0]->AsNumber();
++					Marca.Lon = (*P)[1]->AsNumber();
++					Marca.AltoM = (*P)[2]->AsNumber();
++					Marca.RadioM = (*P)[3]->AsNumber();
++					Marca.Tipo = (int32)(*P)[4]->AsNumber();
++					M.DronMarcas.Add(Marca);
++				}
++			}
++		}
++	}
+ 	return true;
+@@ -217,2 +264,3 @@ bool FAeroEnlaceUdp::Muestrear(double Instante, FAeroMuestra& Salida) const
+ 	Salida.VsFpm = FMath::Lerp(A.VsFpm, B.VsFpm, F);
++	Salida.DronGimbal = FMath::Lerp(A.DronGimbal, B.DronGimbal, F);
+ 	return true;
+diff --git a/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.h b/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.h
+index d650d42..bcd379b 100644
+--- a/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.h
++++ b/Source/AeroEscuelaUE/Enlace/AeroEnlaceUdp.h
+@@ -23,2 +23,19 @@ struct FAeroMuestra
+ 	TArray<double> Rpm;
++	// dron (objeto "dron" del datagrama, Pendiente/dron/vuelo_dron_udp.py); bateria < 0 = no es un dron
++	double DronBateria = -1.0, DronCasaM = 0.0, DronAltoM = 0.0, DronVelMs = 0.0, DronVzMs = 0.0, DronGimbal = 0.0;
++	double DronWpM = 0.0, DronTVuelo = 0.0;
++	int32 DronWp = 0, DronWpTotal = 0, DronSats = 0;
++	FString DronModo;
++	// entrenamiento: senal del mando, casa (lat, lon, rumbo de referencia), avisos, ejercicio en curso y sus marcas
++	double DronSenal = 100.0, DronCasaLat = 0.0, DronCasaLon = 0.0, DronRumboBase = 0.0;
++	bool bDronCasa = false, bDronCongelado = false;
++	int32 DronFin = 0;                         // 0 en curso, 1 aprobado, 2 no aprobado
++	FString DronAviso, DronEj, DronLinea;
++	/** Marca de un ejercicio: tipo 0 esfera activa, 1 esfera pendiente, 2 circulo en el suelo, 3 objetivo, 4 circulo gris. */
++	struct FMarca
++	{
++		double Lat = 0.0, Lon = 0.0, AltoM = 0.0, RadioM = 1.0;
++		int32 Tipo = 0;
++	};
++	TArray<FMarca> DronMarcas;
+ };
+diff --git a/Source/AeroEscuelaUE/Juego/AeroGameMode.cpp b/Source/AeroEscuelaUE/Juego/AeroGameMode.cpp
+index 7ef910f..2062f5e 100644
+--- a/Source/AeroEscuelaUE/Juego/AeroGameMode.cpp
++++ b/Source/AeroEscuelaUE/Juego/AeroGameMode.cpp
+@@ -138,2 +138,226 @@ void AAeroGameMode::Salir()
+ 
++/** Datos en pantalla de la camara del dron: modo y punto de paso, rumbo, satelites, bateria, grabacion, distancia a
++ *  casa, altura, velocidades, coordenadas y cabeceo de la camara. Medidas pensadas para 1080 de alto (K las escala). */
++static void DibujarOsdDron(UCanvas* Canvas, const AAeroVistaPawn& Pawn)
++{
++	const FAeroMuestra& M = Pawn.Actual;
++	const bool bCamara = !Pawn.bFuera;
++	UFont* Fuente = GEngine ? GEngine->GetLargeFont() : nullptr;
++	if (Fuente == nullptr)
++	{
++		return;
++	}
++	const float Ancho = Canvas->SizeX, Alto = Canvas->SizeY;
++	const float K = Alto / 1080.f;
++	const FLinearColor Blanco(1.f, 1.f, 1.f, 0.95f), Verde(0.35f, 1.f, 0.5f, 0.95f), Ambar(1.f, 0.75f, 0.15f, 0.95f), Rojo(1.f, 0.2f, 0.15f, 0.95f);
++	// Alinea: 0 izquierda, 1 centro, 2 derecha
++	auto Texto = [&](const FString& T, float X, float Y, float Escala, const FLinearColor& C, int32 Alinea = 0)
++	{
++		float W = 0.f, H = 0.f;
++		Canvas->StrLen(Fuente, T, W, H);
++		const float E = Escala * K * 1.2f;
++		const float X0 = X * K - (Alinea == 1 ? W * E * 0.5f : Alinea == 2 ? W * E : 0.f);
++		Canvas->SetDrawColor(FColor(0, 0, 0, 170));
++		Canvas->DrawText(Fuente, T, X0 + 1.5f * K, Y * K + 1.5f * K, E, E);
++		Canvas->SetDrawColor(C.ToFColor(true));
++		Canvas->DrawText(Fuente, T, X0, Y * K, E, E);
++	};
++	auto Caja = [&](float X, float Y, float W, float H, const FLinearColor& C)
++	{
++		Canvas->SetDrawColor(C.ToFColor(true));
++		Canvas->DrawTile(Canvas->DefaultTexture, X * K, Y * K, W * K, H * K, 0, 0, 1, 1);
++	};
++	auto Linea = [&](float X1, float Y1, float X2, float Y2, const FLinearColor& C, float Grosor = 2.f)
++	{
++		Canvas->K2_DrawLine(FVector2D(X1 * K, Y1 * K), FVector2D(X2 * K, Y2 * K), Grosor * K, C);
++	};
++	const float AnchoRef = Ancho / K;     // ancho en las mismas unidades (1920 con 16:9)
++	const float Cx = AnchoRef * 0.5f;
++
++	// marcas del ejercicio dibujadas sobre el terreno (en alambre, para ver a traves): esferas por las que pasar o en
++	// las que quedarse, circulos en el suelo y el objetivo; y donde esta la casa
++	auto Tramo = [&](const FVector& A, const FVector& B, const FLinearColor& C, float Grosor)
++	{
++		const FVector Pa = Canvas->Project(A), Pb = Canvas->Project(B);
++		if (Pa.Z > 0.f && Pb.Z > 0.f)
++		{
++			Canvas->K2_DrawLine(FVector2D(Pa.X, Pa.Y), FVector2D(Pb.X, Pb.Y), Grosor * K, C);
++		}
++	};
++	auto Aro = [&](const FVector& Centro, const FVector& U, const FVector& V, float Radio, const FLinearColor& C, float Grosor)
++	{
++		const int32 N = 28;
++		FVector Antes = Centro + U * Radio;
++		for (int32 I = 1; I <= N; ++I)
++		{
++			const float A = 2.f * PI * I / N;
++			const FVector P = Centro + (U * FMath::Cos(A) + V * FMath::Sin(A)) * Radio;
++			Tramo(Antes, P, C, Grosor);
++			Antes = P;
++		}
++	};
++	const FVector Ex(1.f, 0.f, 0.f), Ey(0.f, 1.f, 0.f), Ez(0.f, 0.f, 1.f);
++	for (const AAeroVistaPawn::FMarcaMundo& Mm : Pawn.MarcasMundo)
++	{
++		const bool bGris = Mm.Tipo == 1 || Mm.Tipo == 4;
++		const FLinearColor C = bGris ? FLinearColor(0.8f, 0.8f, 0.8f, 0.45f) : Mm.Tipo == 3 ? FLinearColor(1.f, 0.15f, 0.1f, 0.95f) : FLinearColor(1.f, 0.75f, 0.1f, 0.95f);
++		const float G = bGris ? 1.5f : 2.5f;
++		if (Mm.Tipo == 2 || Mm.Tipo == 4)
++		{
++			const FVector P = Mm.Pos + Ez * 6.f;
++			Aro(P, Ex, Ey, Mm.RadioCm, C, G);
++			Tramo(P - Ex * 30.f, P + Ex * 30.f, C, G);
++			Tramo(P - Ey * 30.f, P + Ey * 30.f, C, G);
++		}
++		else
++		{
++			Aro(Mm.Pos, Ex, Ey, Mm.RadioCm, C, G);
++			Aro(Mm.Pos, Ex, Ez, Mm.RadioCm, C, G);
++			Aro(Mm.Pos, Ey, Ez, Mm.RadioCm, C, G);
++			if (!bGris && Mm.Tipo != 3)
++			{
++				// una linea hasta el suelo: ayuda a ver a que distancia esta
++				Tramo(Mm.Pos - Ez * Mm.RadioCm, Mm.Pos - Ez * FMath::Max(Mm.RadioCm, (float)Mm.Pos.Z - (float)Pawn.CasaMundo.Z), FLinearColor(1.f, 0.75f, 0.1f, 0.4f), 1.2f);
++			}
++		}
++	}
++	if (Pawn.bHayCasa && M.DronCasaM > 25.0)
++	{
++		const FVector Pc = Canvas->Project(Pawn.CasaMundo + Ez * 150.f);
++		if (Pc.Z > 0.f && Pc.X > 0.f && Pc.X < Ancho && Pc.Y > 80.f * K && Pc.Y < Alto - 100.f * K)
++		{
++			const FLinearColor Vc(0.35f, 1.f, 0.5f, 0.95f);
++			Canvas->K2_DrawLine(FVector2D(Pc.X - 10.f * K, Pc.Y - 14.f * K), FVector2D(Pc.X, Pc.Y), 2.5f * K, Vc);
++			Canvas->K2_DrawLine(FVector2D(Pc.X + 10.f * K, Pc.Y - 14.f * K), FVector2D(Pc.X, Pc.Y), 2.5f * K, Vc);
++			Canvas->K2_DrawLine(FVector2D(Pc.X - 10.f * K, Pc.Y - 14.f * K), FVector2D(Pc.X + 10.f * K, Pc.Y - 14.f * K), 2.5f * K, Vc);
++			Texto(TEXT("CASA"), Pc.X / K, Pc.Y / K - 42.f, 1.0f, Vc, 1);
++		}
++	}
++
++	// franjas oscuras arriba y abajo para que se lea sobre cualquier fondo
++	Caja(0.f, 0.f, AnchoRef, 74.f, FLinearColor(0.f, 0.f, 0.f, 0.38f));
++	Caja(0.f, 1080.f - 96.f, AnchoRef, 96.f, FLinearColor(0.f, 0.f, 0.f, 0.38f));
++
++	// arriba a la izquierda: modo de vuelo y punto de paso
++	const bool bMision = M.DronModo == TEXT("MISION");
++	const bool bAccidente = M.DronModo == TEXT("ACCIDENTE");
++	Texto(M.DronModo.IsEmpty() ? TEXT("GPS") : *M.DronModo, 36.f, 18.f, 1.9f, bAccidente ? Rojo : M.DronModo.Contains(TEXT("ATTI")) ? Ambar : Verde);
++	if (bMision && M.DronWpTotal > 0)
++	{
++		Texto(FString::Printf(TEXT("PUNTO %d/%d   %.0f m"), M.DronWp, M.DronWpTotal, M.DronWpM), 300.f, 24.f, 1.45f, Blanco);
++	}
++	const bool bParpadea = FMath::Fmod(FPlatformTime::Seconds(), 1.0) < 0.6;
++	// ejercicio en curso: nombre, lo que hay que hacer ahora y, al terminar, el resultado
++	if (!M.DronEj.IsEmpty())
++	{
++		Texto(M.DronEj, 36.f, 88.f, 1.15f, Blanco);
++	}
++	if (M.DronFin != 0)
++	{
++		Caja(Cx - 430.f, 300.f, 860.f, 120.f, FLinearColor(0.f, 0.f, 0.f, 0.6f));
++		Texto(M.DronLinea, Cx, 318.f, 2.6f, M.DronFin == 1 ? Verde : Rojo, 1);
++		Texto(TEXT("EL INSTRUCTOR ELIGE EL SIGUIENTE EJERCICIO"), Cx, 384.f, 1.0f, FLinearColor(1.f, 1.f, 1.f, 0.7f), 1);
++	}
++	else if (!M.DronLinea.IsEmpty())
++	{
++		Texto(M.DronLinea, Cx, 132.f, 1.5f, Ambar, 1);
++	}
++	// avisos (bateria, senal, GPS, viento, motor): en rojo y parpadeando
++	if (!M.DronAviso.IsEmpty())
++	{
++		float Wa = 0.f, Ha = 0.f;
++		Canvas->StrLen(Fuente, M.DronAviso, Wa, Ha);
++		const float An = Wa * 1.7f * 1.2f + 60.f;
++		Caja(Cx - An * 0.5f, 186.f, An, 52.f, FLinearColor(0.55f, 0.f, 0.f, bParpadea ? 0.8f : 0.45f));
++		Texto(M.DronAviso, Cx, 194.f, 1.7f, Blanco, 1);
++	}
++	if (M.bDronCongelado)
++	{
++		Caja(Cx - 330.f, 470.f, 660.f, 60.f, FLinearColor(0.f, 0.f, 0.f, 0.6f));
++		Texto(TEXT("CONGELADO POR EL INSTRUCTOR"), Cx, 482.f, 1.6f, Ambar, 1);
++	}
++
++	// arriba en el centro: cinta de rumbo (10 grados cada 60 unidades)
++	const double Rumbo = FMath::Fmod(M.Rumbo + 360.0, 360.0);
++	for (int32 G = -40; G <= 40; ++G)
++	{
++		const int32 Marca = FMath::RoundToInt((float)Rumbo) + G;
++		if (Marca % 5 != 0)
++		{
++			continue;
++		}
++		const float X = Cx + (float)(Marca - Rumbo) * 6.f;
++		const int32 N = ((Marca % 360) + 360) % 360;
++		const bool bGrande = N % 30 == 0;
++		Linea(X, bGrande ? 40.f : 50.f, X, 62.f, Blanco, bGrande ? 2.f : 1.2f);
++		if (bGrande)
++		{
++			const TCHAR* Cardinal = N == 0 ? TEXT("N") : N == 90 ? TEXT("E") : N == 180 ? TEXT("S") : N == 270 ? TEXT("O") : nullptr;
++			Texto(Cardinal != nullptr ? FString(Cardinal) : FString::Printf(TEXT("%d"), N), X, 12.f, 1.15f, Cardinal != nullptr ? Ambar : Blanco, 1);
++		}
++	}
++	Linea(Cx, 62.f, Cx - 9.f, 76.f, Ambar, 2.5f);
++	Linea(Cx, 62.f, Cx + 9.f, 76.f, Ambar, 2.5f);
++	Texto(FString::Printf(TEXT("%03.0f°"), Rumbo), Cx, 80.f, 1.6f, Blanco, 1);
++
++	// arriba a la derecha: grabacion, satelites y bateria
++	const int32 Seg = (int32)M.DronTVuelo;
++	if (bParpadea && bCamara)
++	{
++		Caja(AnchoRef - 600.f, 27.f, 18.f, 18.f, Rojo);
++	}
++	Texto(FString::Printf(TEXT("%s %02d:%02d"), bCamara ? TEXT("REC") : TEXT("T"), Seg / 60, Seg % 60), AnchoRef - 572.f, 22.f, 1.45f, Blanco);
++	Texto(FString::Printf(TEXT("SAT %d"), M.DronSats), AnchoRef - 360.f, 22.f, 1.45f, M.DronSats < 6 ? Rojo : Blanco);
++	Texto(FString::Printf(TEXT("RC %.0f"), M.DronSenal), AnchoRef - 710.f, 22.f, 1.45f, M.DronSenal < 30.0 ? Rojo : Blanco);
++	const float Bat = FMath::Clamp((float)M.DronBateria, 0.f, 100.f);
++	const FLinearColor ColorBat = Bat > 30.f ? Verde : Bat > 15.f ? Ambar : Rojo;
++	Caja(AnchoRef - 232.f, 22.f, 74.f, 30.f, FLinearColor(1.f, 1.f, 1.f, 0.9f));
++	Caja(AnchoRef - 229.f, 25.f, 68.f, 24.f, FLinearColor(0.f, 0.f, 0.f, 0.85f));
++	Caja(AnchoRef - 227.f, 27.f, 64.f * Bat / 100.f, 20.f, ColorBat);
++	Caja(AnchoRef - 158.f, 30.f, 6.f, 14.f, FLinearColor(1.f, 1.f, 1.f, 0.9f));
++	Texto(FString::Printf(TEXT("%.0f %%"), Bat), AnchoRef - 36.f, 20.f, 1.6f, ColorBat, 2);
++
++	// en tierra: que teclas hacen despegar
++	if (M.DronModo == TEXT("ARMADO") || M.DronModo == TEXT("EN TIERRA"))
++	{
++		Texto(TEXT("T  DESPEGAR        M  MISION AUTOMATICA"), Cx, 880.f, 1.5f, Ambar, 1);
++	}
++	else if (M.DronModo.StartsWith(TEXT("MANUAL")))
++	{
++		Texto(TEXT("H  VOLVER A CASA      L  ATERRIZAR      M  MISION      G  GPS / ATTI      C  VISTA"), Cx, 940.f, 1.1f, FLinearColor(1.f, 1.f, 1.f, 0.6f), 1);
++	}
++	// vista del operador o de fuera: de que vista se trata (y sin reticula)
++	if (!bCamara)
++	{
++		Texto(Pawn.bOperador ? TEXT("VISTA DEL OPERADOR") : TEXT("VISTA EXTERIOR"), AnchoRef - 36.f, 88.f, 1.0f, FLinearColor(1.f, 1.f, 1.f, 0.7f), 2);
++	}
++	// centro: reticula (cuatro esquinas y una cruz pequena)
++	const float Cy = 540.f, R = 70.f, L = 22.f;
++	for (int32 Sx = -1; Sx <= 1 && bCamara; Sx += 2)
++	{
++		for (int32 Sy = -1; Sy <= 1; Sy += 2)
++		{
++			Linea(Cx + Sx * R, Cy + Sy * R, Cx + Sx * (R - L), Cy + Sy * R, Blanco);
++			Linea(Cx + Sx * R, Cy + Sy * R, Cx + Sx * R, Cy + Sy * (R - L), Blanco);
++		}
++	}
++	if (bCamara)
++	{
++		Linea(Cx - 9.f, Cy, Cx + 9.f, Cy, Blanco, 1.5f);
++		Linea(Cx, Cy - 9.f, Cx, Cy + 9.f, Blanco, 1.5f);
++	}
++
++	// abajo: distancia a casa y altura; velocidades; coordenadas y camara
++	Texto(TEXT("D"), 40.f, 1080.f - 78.f, 1.3f, Ambar);
++	Texto(FString::Printf(TEXT("%.0f m"), M.DronCasaM), 76.f, 1080.f - 86.f, 2.1f, Blanco);
++	Texto(TEXT("H"), 300.f, 1080.f - 78.f, 1.3f, Ambar);
++	Texto(FString::Printf(TEXT("%.1f m"), M.DronAltoM), 336.f, 1080.f - 86.f, 2.1f, Blanco);
++	Texto(TEXT("VH"), Cx - 250.f, 1080.f - 78.f, 1.3f, Ambar);
++	Texto(FString::Printf(TEXT("%.1f m/s"), M.DronVelMs), Cx - 200.f, 1080.f - 86.f, 2.1f, Blanco);
++	Texto(TEXT("VV"), Cx + 40.f, 1080.f - 78.f, 1.3f, Ambar);
++	Texto(FString::Printf(TEXT("%+.1f m/s"), M.DronVzMs), Cx + 90.f, 1080.f - 86.f, 2.1f, Blanco);
++	Texto(FString::Printf(TEXT("%.5f  %.5f"), M.Lat, M.Lon), AnchoRef - 36.f, 1080.f - 88.f, 1.3f, Blanco, 2);
++	Texto(FString::Printf(TEXT("CAM %.0f°"), M.DronGimbal), AnchoRef - 36.f, 1080.f - 50.f, 1.3f, Blanco, 2);
++}
++
+ void AAeroHud::DrawHUD()
+@@ -141,2 +365,12 @@ void AAeroHud::DrawHUD()
+ 	Super::DrawHUD();
++	// el dron visto por su camara: sus datos en pantalla (son parte de la vista; -aerosinosd los quita)
++	if (const AAeroVistaPawn* Pd = Cast<AAeroVistaPawn>(GetOwningPawn()); Canvas != nullptr && Pd != nullptr && Pd->bDron)
++	{
++		const UAeroVuelo* Vd = UAeroVuelo::De(this);
++		if (Pd->bHayDatos && !(Vd != nullptr && Vd->bMenuAbierto) && !FParse::Param(FCommandLine::Get(), TEXT("aerosinosd")))
++		{
++			DibujarOsdDron(Canvas, *Pd);
++			return;
++		}
++	}
+ 	if (Canvas == nullptr || FParse::Param(FCommandLine::Get(), TEXT("aerosinrotulo")))
+diff --git a/Source/AeroEscuelaUE/Vista/AeroVistaPawn.cpp b/Source/AeroEscuelaUE/Vista/AeroVistaPawn.cpp
+index d48cce0..3f09e82 100644
+--- a/Source/AeroEscuelaUE/Vista/AeroVistaPawn.cpp
++++ b/Source/AeroEscuelaUE/Vista/AeroVistaPawn.cpp
+@@ -6,2 +6,3 @@
+ #include "Avion/AeroAvionActor.h"
++#include "Dron/AeroDronActor.h"
+ #include "Mundo/AeroCieloActor.h"
+@@ -13,2 +14,6 @@
+ #include "Camera/CameraComponent.h"
++#include "Common/UdpSocketBuilder.h"
++#include "IPAddress.h"
++#include "SocketSubsystem.h"
++#include "Sockets.h"
+ #include "Components/PointLightComponent.h"
+@@ -66,3 +71,14 @@ void AAeroVistaPawn::BeginPlay()
+ 	Avion = GetWorld()->SpawnActor<AAeroAvionActor>();
+-	if (Avion != nullptr)
++	bDron = IdAvion == TEXT("dron");
++	if (bDron)
++	{
++		// el cuadricoptero: sin avion ni cabina; el centro va a 11 cm del suelo y la camara de fuera, mas cerca
++		Dron = GetWorld()->SpawnActor<AAeroDronActor>();
++		if (Avion != nullptr)
++		{
++			Avion->AltoCgCm = AAeroDronActor::ALTO_CENTRO;
++		}
++		DistanciaFueraM = 3.2f;
++	}
++	else if (Avion != nullptr)
+ 	{
+@@ -72,2 +88,14 @@ void AAeroVistaPawn::BeginPlay()
+ 	bFuera = FParse::Value(FCommandLine::Get(), TEXT("aerovista="), Vista) && Vista == TEXT("fuera");
++	if (bDron && Vista == TEXT("operador"))
++	{
++		bFuera = bOperador = true;
++	}
++	if (Camara != nullptr)
++	{
++		CampoBase = Camara->FieldOfView;
++		if (bOperador)
++		{
++			Camara->SetFieldOfView(55.f);
++		}
++	}
+ 	// detras del menu: el avion de demostracion visto desde fuera, con la camara girando despacio a su alrededor
+@@ -94,2 +122,8 @@ void AAeroVistaPawn::EndPlay(const EEndPlayReason::Type Motivo)
+ 	Enlace.Cerrar();
++	if (SocketPalancas != nullptr)
++	{
++		SocketPalancas->Close();
++		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(SocketPalancas);
++		SocketPalancas = nullptr;
++	}
+ 	Super::EndPlay(Motivo);
+@@ -159,3 +193,4 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 	}
+-	const float W = FMath::Clamp((float)M.AglFt / 60.f, 0.f, 1.f);
++	// (el dron vuela siempre sobre el terreno de la escena: su modelo de vuelo tiene el suelo plano y vuela bajo)
++	const float W = bDron ? 0.f : FMath::Clamp((float)M.AglFt / 60.f, 0.f, 1.f);
+ 	Pos.Z += DeltaSueloCm * (1.f - W);
+@@ -164,3 +199,16 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 	const FQuat Q = RotAvion.Quaternion();
+-	if (Avion != nullptr)
++	if (bDron)
++	{
++		if (Dron != nullptr)
++		{
++			Dron->Actualizar(Pos, Q, M, Dt);
++			Dron->VerDesdeLaCamara(!bFuera);
++			ActualizarMarcasDron(M);
++		}
++		if (Avion != nullptr)
++		{
++			Avion->SetActorLocation(Pos);     // (lo usan la camara del camarografo y el suelo)
++		}
++	}
++	else if (Avion != nullptr)
+ 	{
+@@ -169,3 +217,10 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 	}
+-	if (!bFuera)
++	if (!bFuera && bDron)
++	{
++		// la camara del dron: debajo de la nariz, nivelada (no se inclina con el dron) y con el cabeceo del estabilizador
++		const FQuat Nivel = FRotator(0.f, M.Rumbo - 90.0, 0.f).Quaternion();
++		const FVector Lente = Q.RotateVector(FVector(AAeroDronActor::CAMARA_X + 4.f, 0.f, AAeroDronActor::CAMARA_Z));
++		SetActorLocationAndRotation(Pos + Lente, Nivel * FRotator((float)M.DronGimbal + MiradaPitch, MiradaYaw + GiroFrente, 0.f).Quaternion());
++	}
++	else if (!bFuera)
+ 	{
+@@ -176,2 +231,11 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 	}
++	else if (bDron && bOperador && bHayCasa)
++	{
++		// el operador: de pie 4 m detras de la casa, siguiendo al dron con la mirada (como se vuela de verdad)
++		const FVector Ojo = CasaMundo - FRotator(0.f, (float)M.DronRumboBase - 90.f, 0.f).Vector() * 400.f + FVector(0.f, 0.f, 170.f);
++		FRotator Hacia = (Pos - Ojo).Rotation();
++		Hacia.Pitch = FMath::Clamp(Hacia.Pitch + MiradaPitch, -85.f, 85.f);
++		Hacia.Yaw += MiradaYaw + GiroFrente;
++		SetActorLocationAndRotation(Ojo, Hacia);
++	}
+ 	else
+@@ -179,3 +243,3 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 		// persecucion: detras y un poco arriba, siguiendo el rumbo (no el alabeo) y orbitando con el raton
+-		const FRotator Orbita(-12.f + MiradaPitch, M.Rumbo - 90.0 + MiradaYaw, 0.f);
++		const FRotator Orbita((bDron ? -18.f : -12.f) + MiradaPitch, M.Rumbo - 90.0 + MiradaYaw, 0.f);
+ 		FVector Cam = Pos - Orbita.Vector() * DistanciaFueraM * 100.f;
+@@ -186,3 +250,3 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 		{
+-			Cam.Z = FMath::Max(Cam.Z, SueloC + 150.f);
++			Cam.Z = FMath::Max(Cam.Z, SueloC + (bDron ? 40.f : 150.f));
+ 		}
+@@ -201,2 +265,54 @@ void AAeroVistaPawn::ColocarSegunMuestra(const FAeroMuestra& M, float Dt)
+ 
++void AAeroVistaPawn::ActualizarMarcasDron(const FAeroMuestra& M)
++{
++	FString Clave = FString::Printf(TEXT("%.7f,%.7f"), M.DronCasaLat, M.DronCasaLon);
++	for (const FAeroMuestra::FMarca& Mc : M.DronMarcas)
++	{
++		Clave += FString::Printf(TEXT("|%.7f,%.7f,%.1f,%.1f,%d"), Mc.Lat, Mc.Lon, Mc.AltoM, Mc.RadioM, Mc.Tipo);
++	}
++	const double Ahora = FPlatformTime::Seconds();
++	if (Clave == ClaveMarcas && Ahora - UltimasMarcas < 2.0)
++	{
++		return;
++	}
++	ClaveMarcas = Clave;
++	UltimasMarcas = Ahora;
++	// todo va sobre el suelo de la escena (como el dron); si no hay suelo debajo, el del simulador corregido
++	const double ElevM = (M.AltFt - M.AglFt) * 0.3048;
++	auto EnElSuelo = [this, ElevM](double Lat, double Lon)
++	{
++		FVector P = AMundo(Lat, Lon, ElevM);
++		bool bHay = false;
++		const float Suelo = SueloCm(P.X, P.Y, bHay);
++		P.Z = (bHay && FMath::Abs(Suelo - P.Z) < 3000.f) ? Suelo : P.Z + DeltaSueloCm;
++		return P;
++	};
++	bHayCasa = M.bDronCasa;
++	if (bHayCasa)
++	{
++		CasaMundo = EnElSuelo(M.DronCasaLat, M.DronCasaLon);
++	}
++	MarcasMundo.Reset();
++	bool bObjetivo = false;
++	FVector Objetivo = FVector::ZeroVector;
++	for (const FAeroMuestra::FMarca& Mc : M.DronMarcas)
++	{
++		FMarcaMundo Mm;
++		const FVector Suelo = EnElSuelo(Mc.Lat, Mc.Lon);
++		Mm.Pos = Suelo + FVector(0.f, 0.f, (float)Mc.AltoM * 100.f);
++		Mm.RadioCm = (float)Mc.RadioM * 100.f;
++		Mm.Tipo = Mc.Tipo;
++		MarcasMundo.Add(Mm);
++		if (Mc.Tipo == 3)
++		{
++			bObjetivo = true;
++			Objetivo = Suelo;
++		}
++	}
++	if (Dron != nullptr)
++	{
++		Dron->PonerReferencias(bHayCasa, CasaMundo, (float)M.DronRumboBase - 90.f, bObjetivo, Objetivo);
++	}
++}
++
+ void AAeroVistaPawn::Demo(double Ahora)
+@@ -250,2 +366,6 @@ void AAeroVistaPawn::Tick(float DeltaSeconds)
+ 	}
++	if (bDron)
++	{
++		EnviarPalancasDron();
++	}
+ 	if ((bDemo || bDemoMenu) && (Enlace.Ultima() == nullptr || Enlace.Ultima()->Estado == TEXT("demo")))
+@@ -445,3 +565,3 @@ void AAeroVistaPawn::AjustarExposicion()
+ 	S.MotionBlurAmount = 0.f;
+-	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = !bFuera;
++	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = !bFuera && !bDron;     // (la camara del dron mide como la de fuera)
+ 	// Fija en 13,5 la cabina salia como al anochecer con el cielo nublado del simulador: ahora es automatica, pero la
+@@ -449,3 +569,3 @@ void AAeroVistaPawn::AjustarExposicion()
+ 	// y no sale de un rango que baja con la luz del cielo (de noche, el tablero retroiluminado).
+-	S.bOverride_AutoExposureLowPercent = S.bOverride_AutoExposureHighPercent = !bFuera;
++	S.bOverride_AutoExposureLowPercent = S.bOverride_AutoExposureHighPercent = !bFuera && !bDron;
+ 	// (40: al mirar el tablero el ojo se adapta un poco, como en la realidad; con 55 el panel quedaba negro)
+@@ -476,5 +596,101 @@ void AAeroVistaPawn::AjustarExposicion()
+ 
++void AAeroVistaPawn::EnviarPalancasDron()
++{
++	// Las palancas del operador van al modelo de vuelo 30 veces por segundo (y al instante si hay una orden).
++	// Teclado: W/S subir y bajar, A/D girar, flechas avanzar/retroceder y a los lados, R/F camara arriba/abajo;
++	// T despegar, L aterrizar, H volver a casa, M mision, G modo GPS/ATTI. Control de consola (modo 2): palanca izquierda
++	// subir/bajar y girar, derecha avanzar y a los lados, gatillos camara; A despegar, B aterrizar, Y casa, X mision,
++	// boton superior derecho modo.
++	const APlayerController* Pc = Cast<APlayerController>(GetController());
++	const UAeroVuelo* Vuelo = UAeroVuelo::De(this);
++	if (Pc == nullptr || (Vuelo != nullptr && Vuelo->bMenuAbierto))
++	{
++		return;
++	}
++	auto Tecla = [Pc](const FKey& Mas, const FKey& Menos)
++	{
++		return (Pc->IsInputKeyDown(Mas) ? 1.f : 0.f) - (Pc->IsInputKeyDown(Menos) ? 1.f : 0.f);
++	};
++	auto Eje = [Pc](const FKey& K)
++	{
++		const float V = Pc->GetInputAnalogKeyState(K);
++		return FMath::Abs(V) < 0.12f ? 0.f : V;     // zona muerta de la palanca
++	};
++	const float Gases = FMath::Clamp(Tecla(EKeys::W, EKeys::S) + Eje(EKeys::Gamepad_LeftY), -1.f, 1.f);
++	const float Guinada = FMath::Clamp(Tecla(EKeys::D, EKeys::A) + Eje(EKeys::Gamepad_LeftX), -1.f, 1.f);
++	const float Cabeceo = FMath::Clamp(Tecla(EKeys::Up, EKeys::Down) + Eje(EKeys::Gamepad_RightY), -1.f, 1.f);
++	const float Alabeo = FMath::Clamp(Tecla(EKeys::Right, EKeys::Left) + Eje(EKeys::Gamepad_RightX), -1.f, 1.f);
++	const float CamaraEje = FMath::Clamp(Tecla(EKeys::R, EKeys::F) + Pc->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis)
++		- Pc->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis), -1.f, 1.f);
++	// ordenes: solo al pulsar (no mientras se mantiene)
++	const TCHAR* Nombres[5] = { TEXT("despegar"), TEXT("aterrizar"), TEXT("casa"), TEXT("mision"), TEXT("modo") };
++	const bool Ahora4[5] = {
++		Pc->IsInputKeyDown(EKeys::T) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom),
++		Pc->IsInputKeyDown(EKeys::L) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Right),
++		Pc->IsInputKeyDown(EKeys::H) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Top),
++		Pc->IsInputKeyDown(EKeys::M) || Pc->IsInputKeyDown(EKeys::Gamepad_FaceButton_Left),
++		Pc->IsInputKeyDown(EKeys::G) || Pc->IsInputKeyDown(EKeys::Gamepad_RightShoulder) };
++	uint32 Mascara = 0;
++	FString Orden;
++	for (int32 I = 0; I < 5; ++I)
++	{
++		if (Ahora4[I])
++		{
++			Mascara |= 1u << I;
++			if ((OrdenesAntes & (1u << I)) == 0 && Orden.IsEmpty())
++			{
++				Orden = Nombres[I];
++			}
++		}
++	}
++	OrdenesAntes = Mascara;
++	const double Ahora = FPlatformTime::Seconds();
++	if (Orden.IsEmpty() && Ahora - UltimoEnvioPalancas < 1.0 / 30.0)
++	{
++		return;
++	}
++	UltimoEnvioPalancas = Ahora;
++	if (SocketPalancas == nullptr)
++	{
++		SocketPalancas = FUdpSocketBuilder(TEXT("AeroPalancasDron")).AsNonBlocking().Build();
++		UE_LOG(LogTemp, Log, TEXT("AERO-DRON palancas al modelo de vuelo por 127.0.0.1:49022 %s"), SocketPalancas ? TEXT("") : TEXT("(NO SE PUDO ABRIR)"));
++		if (SocketPalancas == nullptr)
++		{
++			return;
++		}
++	}
++	const FString Json = FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\"}"),
++		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden);
++	const FTCHARToUTF8 Utf8(*Json);
++	TSharedRef<FInternetAddr> Dir = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->CreateInternetAddr();
++	bool bOk = false;
++	Dir->SetIp(TEXT("127.0.0.1"), bOk);
++	Dir->SetPort(49022);
++	int32 Enviados = 0;
++	const bool bEnviado = SocketPalancas->SendTo(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length(), Enviados, *Dir);
++	static bool bAvisado = false;
++	if (!bAvisado)
++	{
++		bAvisado = true;
++		UE_LOG(LogTemp, Log, TEXT("AERO-DRON primer paquete de palancas: %s (%d bytes)"), bEnviado ? TEXT("enviado") : TEXT("FALLO"), Enviados);
++	}
++}
++
+ void AAeroVistaPawn::CambiarVista()
+ {
+-	bFuera = !bFuera;
++	if (bDron)
++	{
++		// camara del dron -> operador en tierra -> persecucion
++		const int32 Sig = !bFuera ? 1 : (bOperador ? 2 : 0);
++		bFuera = Sig != 0;
++		bOperador = Sig == 1;
++		if (Camara != nullptr)
++		{
++			Camara->SetFieldOfView(bOperador ? 55.f : CampoBase);
++		}
++	}
++	else
++	{
++		bFuera = !bFuera;
++	}
+ 	MiradaYaw = MiradaPitch = 0.f;
+diff --git a/Source/AeroEscuelaUE/Vista/AeroVistaPawn.h b/Source/AeroEscuelaUE/Vista/AeroVistaPawn.h
+index 2f2f719..650549a 100644
+--- a/Source/AeroEscuelaUE/Vista/AeroVistaPawn.h
++++ b/Source/AeroEscuelaUE/Vista/AeroVistaPawn.h
+@@ -8,2 +8,3 @@
+ class AAeroAvionActor;
++class AAeroDronActor;
+ class AAeroCieloActor;
+@@ -39,2 +40,31 @@ public:
+ 
++	/** -aeroavion=dron: en vez de un avion, el cuadricoptero (la vista de "cabina" es la de su camara). */
++	UPROPERTY()
++	TObjectPtr<AAeroDronActor> Dron;
++	bool bDron = false;
++
++	/** Palancas del operador del dron (teclado o control de consola) al modelo de vuelo: 127.0.0.1:49022. */
++	void EnviarPalancasDron();
++	class FSocket* SocketPalancas = nullptr;
++	double UltimoEnvioPalancas = 0.0;
++	uint32 OrdenesAntes = 0;
++
++	/** Vistas del dron (tecla C): su camara, el operador de pie junto a la casa mirando al dron, y persecucion. */
++	bool bOperador = false;
++	float CampoBase = 90.f;
++
++	/** Marcas del ejercicio y la casa, ya en el mundo (las dibuja el HUD; se recalculan si cambian o cada 2 s). */
++	struct FMarcaMundo
++	{
++		FVector Pos = FVector::ZeroVector;
++		float RadioCm = 100.f;
++		int32 Tipo = 0;
++	};
++	TArray<FMarcaMundo> MarcasMundo;
++	FVector CasaMundo = FVector::ZeroVector;
++	bool bHayCasa = false;
++	void ActualizarMarcasDron(const FAeroMuestra& M);
++	FString ClaveMarcas;
++	double UltimasMarcas = 0.0;
++
+ 	UPROPERTY()
