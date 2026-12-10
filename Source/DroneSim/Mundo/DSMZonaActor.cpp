@@ -92,7 +92,8 @@ void ADSMZonaActor::Armar(const FVector& CentroCm)
 	if (IConsoleVariable* Virtuales = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")))
 	{
 		// (con el visor siempre en cascada: las virtuales cuestan demasiado en estéreo)
-		const int32 Quiere = CentroCm.Size2D() > 500000.0 || (GEngine != nullptr && GEngine->IsStereoscopic3D()) ? 0 : 1;
+		// (en DroneSim siempre en cascada: volando bajo, las virtuales dejaban manchas negras de borde recto al pie de los cerros)
+		const int32 Quiere = 0;
 		if (Virtuales->GetInt() != Quiere)
 		{
 			Virtuales->Set(Quiere, ECVF_SetByCode);

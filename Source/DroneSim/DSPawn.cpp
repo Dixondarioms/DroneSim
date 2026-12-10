@@ -16,6 +16,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
@@ -60,6 +61,11 @@ void ADSPawn::BeginPlay()
 		return;
 	}
 	DSCasa::T() = FTransform::Identity;
+	// sombras del sol: virtuales en el campo de entrenamiento, en cascada en los escenarios reales (ver ADSMZonaActor)
+	if (IConsoleVariable* Virtuales = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Enable")))
+	{
+		Virtuales->Set(bReal ? 0 : 1, ECVF_SetByCode);
+	}
 	if (bReal)
 	{
 		PrepararEscenarioReal();
@@ -131,7 +137,7 @@ void ADSPawn::PrepararEscenarioReal()
 	W->SpawnActor<ADSMLucesActor>();      // luces de pista
 	if (!FParse::Param(FCommandLine::Get(), TEXT("sinciudad")))
 	{
-		W->SpawnActor<ADSMCiudadActor>();     // Maracay alrededor (OpenStreetMap) y los bosques
+		Ciudad = W->SpawnActor<ADSMCiudadActor>();     // Maracay alrededor (OpenStreetMap) y los bosques
 	}
 	W->SpawnActor<ADSMZonaActor>();       // la foto de detalle del suelo de la base
 	W->SpawnActor<ADSMPastoActor>();      // pasto alrededor de la camara
@@ -160,6 +166,47 @@ void ADSPawn::PrepararEscenarioReal()
 	DSMMundo::ZonaCm() = FVector::ZeroVector;
 	UE_LOG(LogTemp, Log, TEXT("DRONESIM casa en %.0f m E, %.0f m N, suelo a %.1f m (%s)"), Donde.X, Donde.Y, Suelo.Z / 100.0,
 		Toque.GetActor() != nullptr ? *Toque.GetActor()->GetName() : TEXT("sin toque"));
+}
+
+double ADSPawn::SueloBajo(const FVector& MundoCm) const
+{
+	// La altura de lo que hay bajo ese punto, en metros sobre la casa: el relieve (un rayo hacia abajo) o, si es mas
+	// alto, el techo del edificio o la copa del arbol de la ciudad (son instancias sin colision: lo dice ADSMCiudadActor
+	// con los mismos datos con que los dibuja). El modelo de vuelo la usa como suelo: el dron se posa ahi o choca.
+	if (!bReal)
+	{
+		return 0.0;
+	}
+	const FVector Casa = DSCasa::T().GetLocation();
+	if (FVector::DistSquared2D(MundoCm, Casa) < FMath::Square(120.0))
+	{
+		return 0.0;     // la plataforma
+	}
+	FCollisionQueryParams Q(TEXT("DSSuelo"), /*bTraceComplex=*/true);
+	Q.AddIgnoredActor(this);
+	Q.AddIgnoredActor(Dron);
+	Q.AddIgnoredActor(Campo);
+	FHitResult Toque;
+	double Z = Casa.Z;
+	// (desde un metro sobre el dron; si ya esta metido en una ladera el rayo sale de dentro y no toca: entonces desde lo alto)
+	if (GetWorld()->LineTraceSingleByChannel(Toque, MundoCm + FVector(0, 0, 100.0), MundoCm - FVector(0, 0, 500000.0), ECC_Visibility, Q)
+		|| GetWorld()->LineTraceSingleByChannel(Toque, MundoCm + FVector(0, 0, 500000.0), MundoCm - FVector(0, 0, 500000.0), ECC_Visibility, Q))
+	{
+		Z = Toque.ImpactPoint.Z + 22.0;     // (la foto de detalle del suelo va 22 cm sobre el relieve)
+	}
+	if (Ciudad != nullptr)
+	{
+		double Tope = 0.0;
+		const ADSMCiudadActor::ESuperficie Que = Ciudad->SuperficieEn(MundoCm, Tope);
+		// un edificio es macizo de arriba abajo; de un arbol solo la copa (por debajo, entre los troncos, se pasa)
+		const bool bEdificio = Que == ADSMCiudadActor::ESuperficie::Edificio;
+		const bool bCopa = Que == ADSMCiudadActor::ESuperficie::Arbol && MundoCm.Z > Z + (Tope - Z) * 0.4;
+		if ((bEdificio || bCopa) && Tope > Z)
+		{
+			Z = Tope;
+		}
+	}
+	return (Z - Casa.Z - ALTO_PLATAFORMA) / 100.0;
 }
 
 void ADSPawn::CambiarEscenario()
@@ -353,6 +400,26 @@ void ADSPawn::EnviarPalancas(const APlayerController* Pc)
 		}
 		OrdenesAntes = Mascara;
 	}
+	// -pruebaavance=<s>: sin teclado, despega a esos segundos y 8 s despues avanza a fondo (para probar el relieve)
+	static float PruebaS = -1.f;
+	static const bool bPrueba = FParse::Value(FCommandLine::Get(), TEXT("pruebaavance="), PruebaS);
+	if (bPrueba && !bMenu)
+	{
+		const float T = GetWorld()->GetTimeSeconds();
+		static bool bDespego = false;
+		if (T > PruebaS && !bDespego)
+		{
+			bDespego = true;
+			Orden = TEXT("despegar");
+		}
+		Cabeceo = T > PruebaS + 8.f ? 1.f : 0.f;
+		static float Ultimo = 0.f;
+		if (T - Ultimo > 2.f && T > PruebaS)
+		{
+			Ultimo = T;
+			UE_LOG(LogTemp, Log, TEXT("DRONESIM-PRUEBA t %.0f modo %s casa %.0f m alto %.1f m suelo %.1f m"), T, *Actual.Modo, Actual.CasaM, Actual.AltoM, SueloM);
+		}
+	}
 	const double Ahora = FPlatformTime::Seconds();
 	if (Orden.IsEmpty() && Ahora - UltimoEnvio < 1.0 / 30.0)
 	{
@@ -360,8 +427,8 @@ void ADSPawn::EnviarPalancas(const APlayerController* Pc)
 	}
 	UltimoEnvio = Ahora;
 	const FString Nombre = Drones.IsValidIndex(Elegido) ? Drones[Elegido].Nombre.Replace(TEXT("\""), TEXT("")).Replace(TEXT("\\"), TEXT("")) : FString();
-	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\"}"),
-		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre));
+	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f}"),
+		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre, SueloM));
 }
 
 void ADSPawn::Colocar(const FDSMuestra& M, float Dt)
@@ -389,6 +456,16 @@ void ADSPawn::Colocar(const FDSMuestra& M, float Dt)
 		return;
 	}
 	Camara->SetFieldOfView(Vista == 1 ? 55.f : 78.f);
+	// -camaralibre=<este>,<norte>,<alto>,<rumbo>,<cabeceo>: camara fija para revisar el escenario (m del mundo, alto sobre la casa)
+	static FString Libre;
+	static const bool bLibre = FParse::Value(FCommandLine::Get(), TEXT("camaralibre="), Libre, false);
+	TArray<FString> V;
+	if (bLibre && Libre.ParseIntoArray(V, TEXT(",")) == 5)
+	{
+		SetActorLocationAndRotation(FVector(FCString::Atod(*V[0]) * 100.0, -FCString::Atod(*V[1]) * 100.0, Casa.GetLocation().Z + FCString::Atod(*V[2]) * 100.0),
+			FRotator(FCString::Atof(*V[4]), FCString::Atof(*V[3]) - 90.f, 0.f));
+		return;
+	}
 	if (Vista == 0)
 	{
 		// la camara del dron: nivelada (no se inclina con el dron) y con el cabeceo del estabilizador
@@ -487,6 +564,20 @@ void ADSPawn::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	// -fps: cuadros por segundo al registro cada 5 s (para medir sin mirar la pantalla)
+	static const bool bFps = FParse::Param(FCommandLine::Get(), TEXT("fps"));
+	if (bFps)
+	{
+		static double Desde = FPlatformTime::Seconds();
+		static int32 Cuadros = 0;
+		++Cuadros;
+		if (FPlatformTime::Seconds() - Desde > 5.0)
+		{
+			UE_LOG(LogTemp, Log, TEXT("DRONESIM-FPS %.0f"), Cuadros / (FPlatformTime::Seconds() - Desde));
+			Desde = FPlatformTime::Seconds();
+			Cuadros = 0;
+		}
+	}
 	FDSMuestra M;
 	bHayDatos = Enlace.Muestrear(FPlatformTime::Seconds() - 0.08, M);
 	if (!bHayDatos)
@@ -500,6 +591,7 @@ void ADSPawn::Tick(float DeltaSeconds)
 		Mc.Pos = DSCasa::T().TransformPosition(Mc.Pos);
 	}
 	Actual = M;
+	SueloM = SueloBajo(M.Pos + FVector(0.f, 0.f, ALTO_PLATAFORMA));
 	if (Cielo != nullptr)
 	{
 		FDSMTiempo Tm;

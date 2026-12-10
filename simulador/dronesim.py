@@ -49,6 +49,7 @@ class Palancas:
         self.ultimo = -1e9
         self.hubo_vista = False              # ya llegó algo de Unreal (si después calla 15 s, se cerró: este programa termina)
         self.en_menu = False
+        self.suelo = 0.0                     # altura del terreno bajo el dron que mide la vista (m sobre la casa)
         self.dron = ""                       # el dron elegido en Unreal (va al registro del alumno)
         self.sock = None
         self.mando = None
@@ -120,6 +121,7 @@ class Palancas:
                 orden = str(d.get("orden", "") or orden)
                 self.en_menu = bool(d.get("menu", False))
                 self.dron = str(d.get("dron", ""))[:60]
+                self.suelo = max(-500.0, min(4000.0, float(d.get("suelo", 0.0))))
                 self.hubo_vista = True
             except (ValueError, TypeError, AttributeError):
                 continue
@@ -396,7 +398,9 @@ class Simulador:
             self.quieto = d.pos.copy()
 
         psi = math.radians(d.angulos()[0])
-        alto = -float(d.pos[2])
+        # el terreno bajo el dron (lo mide la vista en los escenarios con relieve; en el campo llano es 0)
+        d.suelo = self.palancas.suelo
+        alto = -float(d.pos[2]) - d.suelo     # sobre lo que tiene debajo: lo usan la protección de aterrizaje y la bajada
         a_tope = G * math.tan(math.radians(self.piloto.INCLINACION_MAX))
 
         def a_mundo(adelante, derecha):
@@ -448,12 +452,14 @@ class Simulador:
             elif self.modo == "MISION":
                 destino, v_max = self.mision[self.wp]
             elif self.modo == "REGRESO":
-                destino, v_max = np.array([self.casa[0], self.casa[1], min(d.pos[2], -self.ALTO_REGRESO)]), 10.0
-                # si está bajo y lejos, primero sube a la altura de regreso
-                if d.pos[2] > -self.ALTO_REGRESO + 2.0 and self.dist_casa() > 15.0:
-                    destino = np.array([d.pos[0], d.pos[1], -self.ALTO_REGRESO])
+                # vuelve a la altura de regreso sobre la casa, o más alto si el terreno de debajo lo pide (20 m de margen)
+                z_reg = min(-self.ALTO_REGRESO, -(d.suelo + 20.0))
+                destino, v_max = np.array([self.casa[0], self.casa[1], min(d.pos[2], z_reg)]), 10.0
+                # si está bajo y lejos, primero sube
+                if d.pos[2] > z_reg + 2.0 and self.dist_casa() > 15.0:
+                    destino = np.array([d.pos[0], d.pos[1], z_reg])
             else:     # ATERRIZAJE: baja donde está (o sobre casa si viene del regreso)
-                destino, v_max = np.array([self.quieto[0], self.quieto[1], 0.5]), 2.0
+                destino, v_max = np.array([self.quieto[0], self.quieto[1], 0.5 - d.suelo]), 2.0
             err = destino - d.pos
             dist = float(np.linalg.norm(err))
             dist_h = float(np.hypot(err[0], err[1]))
@@ -565,7 +571,7 @@ class Simulador:
             "t": round(self.t, 3), "pos": [round(a, 3), round(b, 3), round(alto, 3)],
             "rumbo": round(rumbo, 2), "cabeceo": round(cabeceo, 2), "alabeo": round(alabeo, 2),
             "rpm": [round(x, 0) for x in d.rpm()], "en_tierra": bool(d.en_tierra),
-            "bateria": round(d.bateria(), 1), "casa_m": round(self.dist_casa(), 1), "alto_m": round(alto, 1),
+            "bateria": round(d.bateria(), 1), "casa_m": round(self.dist_casa(), 1), "alto_m": round(alto, 1), "agl_m": round(alto - d.suelo, 1),
             "vel_ms": round(vh, 1), "vz_ms": round(-float(d.vel[2]), 1), "gimbal": round(self.gimbal, 1),
             "modo": self.nombre_modo(), "wp": self.wp + 1, "wp_total": len(self.mision), "wp_m": round(wp_m, 0),
             "sats": 0 if self.fallas["sin_gps"] else 17, "senal": 0 if self.fallas["sin_senal"] else 100,

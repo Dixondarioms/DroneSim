@@ -35,6 +35,7 @@ class Dron:
         self.mezcla_inv = np.linalg.inv(self.mezcla)
         self.limite = np.ones(4)             # fracción del empuje máximo que da cada motor (falla: motor degradado)
         self.gasto = 1.0                     # multiplicador del consumo (batería envejecida, para los ejercicios)
+        self.suelo = 0.0                     # altura del terreno bajo el dron, m sobre la casa (la da la vista)
         self.reiniciar(pos, rumbo_deg)
 
     def reiniciar(self, pos, rumbo_deg=0.0, en_tierra=True, bateria=97.0):
@@ -87,11 +88,17 @@ class Dron:
             self.R = self.R @ (np.eye(3) + np.array([[0, -wz, wy], [wz, 0, -wx], [-wy, wx, 0]]) * dt)
             u, _, vt = np.linalg.svd(self.R)
             self.R = u @ vt
-        if self.pos[2] >= 0.0 and not self.en_tierra and self.vel[2] >= 0.0:
-            self.golpe = float(self.vel[2])
+        z_suelo = -self.suelo                # (eje z hacia abajo)
+        hundido = float(self.pos[2] - z_suelo)
+        if self.en_tierra:
+            self.pos[2] = z_suelo
+        elif hundido >= 0.0 and (self.vel[2] >= 0.0 or hundido > 0.3):
+            # tocar el suelo corriendo también es un golpe: contra una ladera, un techo o una copa cuenta la velocidad
+            # horizontal (menos 1,5 m/s, lo que aguanta un aterrizaje con algo de deriva)
+            self.golpe = max(0.0, float(self.vel[2]), float(np.hypot(self.vel[0], self.vel[1])) - 1.5)
             self.vuelco = self.inclinacion()
             self.toques += 1
-            self.pos[2] = 0.0
+            self.pos[2] = z_suelo
             self.vel[:] = 0.0
             self.om[:] = 0.0
             rumbo = math.atan2(self.R[1, 0], self.R[0, 0])

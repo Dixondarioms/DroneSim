@@ -8,6 +8,7 @@
 class ADSCampo;
 class ADSDron;
 class ADSMCieloActor;
+class ADSMCiudadActor;
 class UCameraComponent;
 
 /** Un dron de la lista (Datos/drones.json, que escribe herramientas/preparar_modelos.py). */
@@ -47,6 +48,12 @@ public:
 	UPROPERTY()
 	TObjectPtr<ADSMCieloActor> Cielo;
 
+	UPROPERTY()
+	TObjectPtr<ADSMCiudadActor> Ciudad;
+
+	/** Altura del suelo (o del techo, o de la copa) bajo el dron, en metros sobre la casa: va al modelo de vuelo. */
+	double SueloM = 0.0;
+
 	/** true en un escenario real (la Base Sucre); false en el campo de entrenamiento. */
 	bool bReal = false;
 
@@ -79,6 +86,7 @@ private:
 	void ArrancarModelo();
 	void PrepararEscenarioReal();
 	void CambiarEscenario();
+	double SueloBajo(const FVector& MundoCm) const;
 
 	bool bCambiando = false;
 	/** Al cambiar de escenario se abre otro mapa y el peon nace de nuevo: esto conserva el dron elegido. */

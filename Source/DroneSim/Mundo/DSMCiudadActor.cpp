@@ -1387,7 +1387,7 @@ void ADSMCiudadActor::BeginPlay()
 	// miles, así que solo se dibujan hasta BosqueRealM; más lejos sigue la copa, que M_Copa encoge a un punto de cerca
 	// (parámetro Cerca, Herramientas/material_copa_cerca.py). -dsbosquereal=<m> cambia la distancia (0 = como antes).
 	TArray<FTransform> BosqueReal[2];
-	int32 BosqueRealM = 450;
+	int32 BosqueRealM = 1200;     // (450 en el de paracaidismo; un dron vuela bajo y los ve de lado)
 	FParse::Value(FCommandLine::Get(), TEXT("dsbosquereal="), BosqueRealM);
 	// (un árbol de alto x ancho de copa, en el suelo dibujado)
 	static int32 MaxPorTipo = MAX_int32;     // (diagnóstico: -dsarbolesmax=<n> por tipo)
@@ -1532,7 +1532,7 @@ void ADSMCiudadActor::BeginPlay()
 		// (RTX 5060, 1600 x 900, 02-12). Más allá la foto ya muestra las copas como manchas.
 		const TCHAR* Nombres[3] = { TEXT("Arboles_saman"), TEXT("Arboles_grandes"), TEXT("Arboles_medianos") };
 		// (pruebas de rendimiento: -dsarbolesdist=<m> hasta dónde se dibujan, -dsarbolessinsombra)
-		int32 HastaM = 800;
+		int32 HastaM = 1500;     // (800 en el de paracaidismo)
 		FParse::Value(FCommandLine::Get(), TEXT("dsarbolesdist="), HastaM);
 		const bool bSombra = !FParse::Param(FCommandLine::Get(), TEXT("dsarbolessinsombra"));
 		for (int32 V = 0; V < 3; ++V)
