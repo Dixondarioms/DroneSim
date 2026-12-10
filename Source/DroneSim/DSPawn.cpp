@@ -599,6 +599,24 @@ void ADSPawn::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	// -video=<s> -videodura=<s>: guarda los cuadros de ese tramo en Saved/Screenshots/video (el nombre lleva los
+	// milisegundos desde el inicio, para montarlos despues a su ritmo real) y cierra al terminar
+	static float VideoS = -1.f, VideoDura = 10.f;
+	static const bool bVideo = FParse::Value(FCommandLine::Get(), TEXT("video="), VideoS);
+	if (bVideo)
+	{
+		static const bool bDura = FParse::Value(FCommandLine::Get(), TEXT("videodura="), VideoDura);
+		const float Tv = GetWorld()->GetTimeSeconds();
+		if (Tv >= VideoS && Tv <= VideoS + VideoDura && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Screenshots/video/v_%06d.png"),
+				FMath::RoundToInt((Tv - VideoS) * 1000.f)), true, false);
+		}
+		else if (Tv > VideoS + VideoDura + 1.f)
+		{
+			FGenericPlatformMisc::RequestExit(false);
+		}
+	}
 	// -fps: cuadros por segundo al registro cada 5 s (para medir sin mirar la pantalla)
 	static const bool bFps = FParse::Param(FCommandLine::Get(), TEXT("fps"));
 	if (bFps)
