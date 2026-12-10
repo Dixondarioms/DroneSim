@@ -270,8 +270,9 @@ class VueloAla:
         lado = float(-d[0] * u[1] + d[1] * u[0])                    # + si el avión está a la izquierda de la recta
         return rumbo + max(-1.0, min(1.0, math.atan(lado / max(3.0 * self.av.V, 40.0)))), falta
 
-    def _suelo_minimo(self, h_obj, margen=50.0):
-        return max(h_obj, self.av.suelo + margen)
+    def _suelo_minimo(self, h_obj, margen=60.0):
+        # (sobre lo que hay debajo y sobre lo que viene: cerros, torres)
+        return max(h_obj, max(self.av.suelo, self.sim.palancas.suelo_adelante) + margen)
 
     # --- un paso ---
     def paso(self, dt, orden, ej):
@@ -344,9 +345,12 @@ class VueloAla:
         elif modo == "DESPEGUE":
             if av.en_tierra:
                 # carrera: motor a fondo; al llegar a la velocidad de rotación, arriba
+                self._rueda(dt)
                 self._mandar(dt, 0.0, tope_senda * 0.8 if av.V >= 1.15 * av.vs else 0.0, av.v_crucero, proteger=False, gas=1.0)
             else:
-                self._mandar(dt, 0.0, tope_senda * 0.8, 1.35 * av.vs, gas=1.0)
+                # sube sobre la prolongación de la pista (con poco alabeo), aunque haya viento de costado
+                hacia = self._linea(sim.casa, math.radians(self.rumbo_pista))[0]
+                self._mandar(dt, max(-0.26, min(0.26, self._alabeo_a_rumbo(hacia))), tope_senda * 0.8, 1.35 * av.vs, gas=1.0)
                 if agl >= p["alto_salida"]:
                     sim.modo = self.sigue
                     self.v_obj = av.v_crucero
@@ -395,15 +399,20 @@ class VueloAla:
         if sim.modo in ("EN TIERRA", "ACCIDENTE"):
             sim.t_despegue = None
 
+    def _rueda(self, dt):
+        """En el suelo, la rueda de morro lleva al eje de la pista."""
+        av = self.av
+        if av.V > 1.0:
+            rumbo = math.radians(self.rumbo_pista)
+            hacia = rumbo + max(-0.25, min(0.25, self._linea(self.sim.casa, rumbo)[0] - rumbo))
+            av.chi = envolver(av.chi + max(-0.35 * dt, min(0.35 * dt, envolver(hacia - av.chi))))
+
     def _aterrizar(self, dt, agl):
         """Aproximación a la pista de salida: punto de entrada, tramo final con senda, recogida y frenado."""
         sim, av, p = self.sim, self.av, self.p
         rumbo = math.radians(self.rumbo_pista)
         if av.en_tierra:
-            if av.V > 1.0:
-                # la rueda de morro lleva al eje de la pista
-                hacia = rumbo + max(-0.25, min(0.25, self._linea(sim.casa, rumbo)[0] - rumbo))
-                av.chi = envolver(av.chi + max(-0.35 * dt, min(0.35 * dt, envolver(hacia - av.chi))))
+            self._rueda(dt)
             self._mandar(dt, 0.0, 0.0, 0.0, proteger=False, gas=0.0, freno=True)
             if av.V < 0.5:
                 sim.modo = "EN TIERRA"

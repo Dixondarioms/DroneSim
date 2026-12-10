@@ -55,6 +55,8 @@ public:
 
 	/** Altura del suelo (o del techo, o de la copa) bajo el dron, en metros sobre la casa: va al modelo de vuelo. */
 	double SueloM = 0.0;
+	/** Lo mas alto del suelo en los proximos segundos de vuelo (ala fija), en metros sobre la casa. */
+	double SueloAdelanteM = 0.0;
 
 	/** El dron elegido es de ala fija: sale de la pista. Y el rumbo de esa pista (grados, 0 = norte), para el modelo de vuelo. */
 	bool bEnPista = false;

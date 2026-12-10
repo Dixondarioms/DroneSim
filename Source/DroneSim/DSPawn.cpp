@@ -150,7 +150,8 @@ void ADSPawn::SituarCasa(bool bPista)
 	{
 		// Multirrotores: la plataforma, en -casa=<este>,<norte> (m desde el centro de la base). Ala fija: 150 m dentro
 		// de la pista principal de la Base Sucre desde su cabecera oeste, mirando a lo largo (rumbo 105).
-		const FVector2D Cabecera(-1326.3, 338.2), Fin(696.9, -188.8);     // (este, norte) en m
+		// (este, norte) en m: el eje de la pista medido sobre la foto del suelo en una captura cenital
+		const FVector2D Cabecera(-1334.9, 305.0), Fin(691.3, -207.0);
 		FVector2D Donde(CASA_ESTE_M, CASA_NORTE_M);
 		FString Texto, Este, Norte;
 		if (bPista)
@@ -454,8 +455,8 @@ void ADSPawn::EnviarPalancas(const APlayerController* Pc)
 	}
 	UltimoEnvio = Ahora;
 	const FString Nombre = Drones.IsValidIndex(Elegido) ? Drones[Elegido].Nombre.Replace(TEXT("\""), TEXT("")).Replace(TEXT("\\"), TEXT("")) : FString();
-	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f,\"tipo\":\"%s\",\"env\":%.2f,\"pista\":%.1f}"),
-		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre, SueloM,
+	Enlace.Enviar(FString::Printf(TEXT("{\"gases\":%.3f,\"guinada\":%.3f,\"cabeceo\":%.3f,\"alabeo\":%.3f,\"camara\":%.3f,\"orden\":\"%s\",\"menu\":%s,\"dron\":\"%s\",\"suelo\":%.2f,\"suelo2\":%.2f,\"tipo\":\"%s\",\"env\":%.2f,\"pista\":%.1f}"),
+		Gases, Guinada, Cabeceo, Alabeo, CamaraEje, *Orden, bMenu ? TEXT("true") : TEXT("false"), *Nombre, SueloM, SueloAdelanteM,
 		Drones.IsValidIndex(Elegido) ? *Drones[Elegido].Tipo : TEXT("multirrotor"),
 		Drones.IsValidIndex(Elegido) ? FMath::Max(Drones[Elegido].MedidasM.X, Drones[Elegido].MedidasM.Y) : 0.5, RumboPista));
 }
@@ -621,6 +622,16 @@ void ADSPawn::Tick(float DeltaSeconds)
 	}
 	Actual = M;
 	SueloM = SueloBajo(M.Pos + FVector(0.f, 0.f, ALTO_PLATAFORMA));
+	SueloAdelanteM = SueloM;
+	if (bEnPista && Dron != nullptr && M.VelAire > 5.0)
+	{
+		// ala fija: tambien lo que viene (a 5, 10 y 15 s de vuelo), para que el piloto automatico suba a tiempo
+		const FVector Avance = Dron->GetActorForwardVector().GetSafeNormal2D() * M.VelAire * 100.0;
+		for (int32 K = 1; K <= 3; ++K)
+		{
+			SueloAdelanteM = FMath::Max(SueloAdelanteM, SueloBajo(M.Pos + Avance * (5.0 * K) + FVector(0.f, 0.f, ALTO_PLATAFORMA)));
+		}
+	}
 	if (Cielo != nullptr)
 	{
 		FDSMTiempo Tm;

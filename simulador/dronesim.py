@@ -53,6 +53,7 @@ class Palancas:
         self.suelo = 0.0                     # altura del terreno bajo el dron que mide la vista (m sobre la casa)
         self.dron = ""                       # el dron elegido en Unreal (va al registro del alumno)
         # qué vuela: "multirrotor" o un tipo de ala fija (ala_fija.PERFILES), su envergadura y el rumbo de la pista
+        self.suelo_adelante = 0.0            # lo más alto del suelo en los próximos segundos de vuelo (ala fija)
         self.tipo = os.environ.get("DRON_TIPO", "multirrotor")
         self.env = float(os.environ.get("DRON_ENV", "2.5"))
         self.pista = float(os.environ.get("DRON_PISTA", "0"))
@@ -127,6 +128,7 @@ class Palancas:
                 self.en_menu = bool(d.get("menu", False))
                 self.dron = str(d.get("dron", ""))[:60]
                 self.suelo = max(-500.0, min(4000.0, float(d.get("suelo", 0.0))))
+                self.suelo_adelante = max(self.suelo, min(4000.0, float(d.get("suelo2", self.suelo))))
                 self.tipo = str(d.get("tipo", "multirrotor"))
                 self.env = max(0.2, min(80.0, float(d.get("env", self.env))))
                 self.pista = float(d.get("pista", self.pista))
