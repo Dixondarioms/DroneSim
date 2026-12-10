@@ -39,6 +39,7 @@ PERFILES = {
 }
 
 
+ALTO_MANO = 1.8          # m: a esta altura lo sostiene quien lo lanza a mano
 LANZAMIENTOS = ("pista", "carro", "catapulta", "cohete", "mano")
 
 
@@ -88,6 +89,7 @@ class AlaFija:
         self.perdida = False
         self.en_rampa = False
         self.sobre_carro = self.lanzamiento == "carro" and bool(en_tierra)
+        self.en_mano = False                 # sostenido en alto por quien lo va a lanzar
         self.accidente = False
         self.golpe = 0.0
         self.toques = 0
@@ -97,9 +99,10 @@ class AlaFija:
     def lanzar(self):
         """Lanzado a mano: sale ya volando, justo por encima de la pérdida."""
         self.en_tierra = False
+        self.en_mano = False
         self.V = 1.15 * self.vs
         self.gamma = math.radians(10.0)
-        self.pos[2] = -self.suelo - 2.0
+        self.pos[2] = -self.suelo - ALTO_MANO
         self.gas = 1.0
 
     def _velocidad(self, viento=None):
@@ -142,7 +145,7 @@ class AlaFija:
             self._velocidad()
             self.pos += self.vel * dt
             if self.en_tierra:
-                self.pos[2] = -self.suelo - (self.alto_carro if self.sobre_carro else 0.0)
+                self.pos[2] = -self.suelo - (self.alto_carro if self.sobre_carro else ALTO_MANO if self.en_mano else 0.0)
         else:
             v = max(self.V, 1.0)
             n_aero = q * self.S * p["cl_max"] / peso
@@ -233,6 +236,9 @@ class VueloAla:
         self.cohete_encendido = False
         if self.av.lanzamiento in ("catapulta", "cohete"):
             self._en_rampa(0.0, 0.0)
+        elif self.av.lanzamiento == "mano":
+            self.av.en_mano = True
+            self.av.pos[2] = self.sim.casa[2] - ALTO_MANO
         self.sim.modo = "ARMADO"
         self.sim.wp = 0
         self.sim.t_despegue = None
