@@ -204,7 +204,7 @@ class VueloAla:
         self.rampa_largo = max(2.5, 1.3 * largo) if cohete else max(3.0, min(9.0, 2.2 * av.b))
         self.rampa_alto = 0.5 + 0.12 * max(largo, av.b)             # del suelo al avión, al pie de la rampa
         self.v_suelta = (1.4 if cohete else 1.25) * av.vs
-        self.rampa_acel = min(60.0, max(25.0, self.v_suelta ** 2 / (2.0 * self.rampa_largo))) if cohete \
+        self.rampa_acel = min(35.0, max(20.0, self.v_suelta ** 2 / (2.0 * self.rampa_largo))) if cohete \
             else self.v_suelta ** 2 / (2.0 * self.rampa_largo)
         self.p = self.av.p
         self.rumbo_pista = float(rumbo_pista)

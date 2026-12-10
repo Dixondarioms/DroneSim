@@ -12,6 +12,7 @@
 #include "DSDron.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
@@ -670,6 +671,7 @@ void ADSPawn::Tick(float DeltaSeconds)
 		Colocar(M, DeltaSeconds);
 	}
 	PonerRampa(M);
+	PonerCohete(M, DeltaSeconds);
 	if (Campo != nullptr)
 	{
 		Campo->PonerCielo(M.Hora, M.Nubes);
@@ -770,5 +772,174 @@ void ADSPawn::PonerRampa(const FDSMuestra& M)
 		const FVector Centro = Punto(P == 0 ? 0.85f * S1 : 0.8f * S0, 0.f);
 		PiezasRampa[6 + P]->SetRelativeLocationAndRotation(Centro, FRotator::ZeroRotator);
 		PiezasRampa[6 + P]->SetRelativeScale3D(FVector(Grosor / 100.f, 2.f * W / 100.f, Grosor / 100.f));
+	}
+}
+
+void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
+{
+	// El cohete de arranque: una llama (con su luz) en la cola del dron mientras esta encendido, bocanadas de humo
+	// que se quedan atras, crecen y se deshacen, y el cohete vacio que cae al desprenderse. Todo con esferas y un
+	// cilindro de /Engine/BasicShapes y el material /Game/Efectos/M_Humo (herramientas/efectos/material_humo.py).
+	static const int32 BOCANADAS = 110;
+	static const float VIDA_S = 9.f;
+	// (se arma en cuanto se elige un dron con cohete, no al encenderlo: asi el material ya esta compilado)
+	const bool bConCohete = bEnPista && Drones.IsValidIndex(Elegido) && Drones[Elegido].Lanzamiento == TEXT("cohete");
+	if (Dron == nullptr || (!M.bCohete && !bConCohete && Efectos == nullptr))
+	{
+		return;
+	}
+	if (Efectos == nullptr)
+	{
+		Efectos = GetWorld()->SpawnActor<AActor>();
+		USceneComponent* Raiz = NewObject<USceneComponent>(Efectos, TEXT("Raiz"));
+		Efectos->SetRootComponent(Raiz);
+		Raiz->RegisterComponent();
+		UStaticMesh* Esfera = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UStaticMesh* Cilindro = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Efectos/M_Humo.M_Humo"));
+		auto Pieza = [&](UStaticMesh* Malla, UMaterialInterface* Mat) {
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Efectos);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetStaticMesh(Malla);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCastShadow(false);
+			if (Mat != nullptr)
+			{
+				C->SetMaterial(0, Mat);
+			}
+			C->SetupAttachment(Raiz);
+			C->RegisterComponent();
+			C->SetVisibility(false);
+			return C;
+		};
+		UMaterialInstanceDynamic* Fuego = Base != nullptr ? UMaterialInstanceDynamic::Create(Base, Efectos) : nullptr;
+		if (Fuego != nullptr)
+		{
+			Fuego->SetVectorParameterValue(TEXT("Color"), FLinearColor(40.f, 14.f, 2.5f));
+			Fuego->SetScalarParameterValue(TEXT("Opacidad"), 0.95f);
+		}
+		Llama = Pieza(Esfera, Fuego);
+		CoheteSuelto = Pieza(Cilindro, nullptr);
+		LuzLlama = NewObject<UPointLightComponent>(Efectos);
+		LuzLlama->SetMobility(EComponentMobility::Movable);
+		LuzLlama->SetLightColor(FLinearColor(1.f, 0.55f, 0.2f));
+		LuzLlama->SetAttenuationRadius(4000.f);
+		LuzLlama->SetCastShadows(false);
+		LuzLlama->SetupAttachment(Raiz);
+		LuzLlama->RegisterComponent();
+		LuzLlama->SetVisibility(false);
+		for (int32 I = 0; I < BOCANADAS; ++I)
+		{
+			UMaterialInstanceDynamic* Mid = Base != nullptr ? UMaterialInstanceDynamic::Create(Base, Efectos) : nullptr;
+			Humo.Add(Pieza(Esfera, Mid));
+			HumoMat.Add(Mid);
+			HumoEdad.Add(-1.f);
+			HumoVel.Add(FVector::ZeroVector);
+		}
+		// una llama y una bocanada diminutas a la vista, para que el motor compile ya su material
+		Llama->SetWorldScale3D(FVector(0.002f));
+		Llama->SetWorldLocation(Dron->GetActorLocation());
+		Llama->SetVisibility(true);
+		Humo[0]->SetWorldScale3D(FVector(0.002f));
+		Humo[0]->SetWorldLocation(Dron->GetActorLocation());
+		Humo[0]->SetVisibility(true);
+		bLlamaDePrueba = true;
+	}
+	// el tamano de todo va con el del dron (1 = un dron de 3,5 m de largo)
+	const float K = Drones.IsValidIndex(Elegido) ? FMath::Clamp((float)Drones[Elegido].MedidasM.X / 3.5f, 0.35f, 2.5f) : 1.f;
+	const FVector Adelante = Dron->GetActorForwardVector();
+	const FVector Tobera = Dron->GetActorLocation() - Adelante * (Dron->Medidas.X * 0.5f) + Dron->GetActorUpVector() * (Dron->Medidas.Z * 0.2f);
+	if (M.bCohete)
+	{
+		const float Tiembla = FMath::FRandRange(0.8f, 1.25f);
+		bLlamaDePrueba = false;
+		Llama->SetVisibility(true);
+		Llama->SetWorldLocationAndRotation(Tobera - Adelante * (95.f * K * Tiembla), Dron->GetActorRotation());
+		Llama->SetWorldScale3D(FVector(2.3f * K * Tiembla, 0.42f * K, 0.42f * K));
+		LuzLlama->SetVisibility(true);
+		LuzLlama->SetWorldLocation(Tobera - Adelante * (60.f * K));
+		LuzLlama->SetIntensity(90000.f * K * Tiembla);
+		// humo: varias bocanadas por cuadro, repartidas entre donde estaba la tobera y donde esta
+		const FVector Desde = bCoheteAntes ? ToberaAntes : Tobera;
+		const int32 N = FMath::Clamp(FMath::CeilToInt(FVector::Dist(Desde, Tobera) / (55.f * K)), 2, 10);
+		for (int32 I = 0; I < N; ++I)
+		{
+			const int32 J = HumoSiguiente;
+			HumoSiguiente = (HumoSiguiente + 1) % Humo.Num();
+			HumoEdad[J] = 0.f;
+			HumoVel[J] = -Adelante * FMath::FRandRange(500.f, 1100.f) + FMath::VRand() * 160.f;
+			Humo[J]->SetWorldLocation(FMath::Lerp(Desde, Tobera, (I + FMath::FRand()) / N) + FMath::VRand() * 18.f * K);
+			Humo[J]->SetVisibility(true);
+		}
+	}
+	else
+	{
+		if (bLlamaDePrueba)
+		{
+			Llama->SetWorldLocation(Dron->GetActorLocation());
+		}
+		else
+		{
+			Llama->SetVisibility(false);
+		}
+		LuzLlama->SetVisibility(false);
+		if (bCoheteAntes && Dt > 1e-4f)
+		{
+			// se apago: el cohete vacio se suelta y cae con la velocidad que llevaba
+			CoheteCayendoS = 0.f;
+			CoheteVel = (Tobera - ToberaAntes) / Dt * 0.9f;
+			CoheteSuelto->SetWorldLocationAndRotation(Tobera - Dron->GetActorUpVector() * 12.f * K, Dron->GetActorRotation() + FRotator(90.f, 0.f, 0.f));
+			CoheteSuelto->SetWorldScale3D(FVector(0.16f * K, 0.16f * K, 0.75f * K));
+			CoheteSuelto->SetVisibility(true);
+		}
+	}
+	bCoheteAntes = M.bCohete;
+	ToberaAntes = Tobera;
+	if (CoheteCayendoS >= 0.f)
+	{
+		CoheteCayendoS += Dt;
+		CoheteVel += FVector(0.f, 0.f, -981.f) * Dt;
+		CoheteVel *= FMath::Exp(-0.25f * Dt);
+		FVector P = CoheteSuelto->GetComponentLocation() + CoheteVel * Dt;
+		const float Piso = DSCasa::T().GetLocation().Z + 10.f;
+		if (P.Z <= Piso)
+		{
+			// queda tirado en el suelo
+			P.Z = Piso;
+			CoheteVel = FVector::ZeroVector;
+			CoheteCayendoS = -1.f;
+			CoheteSuelto->SetWorldRotation(FRotator(90.f, CoheteSuelto->GetComponentRotation().Yaw, 0.f));
+		}
+		else
+		{
+			CoheteSuelto->AddWorldRotation(FRotator(140.f * Dt, 0.f, 0.f));
+		}
+		CoheteSuelto->SetWorldLocation(P);
+	}
+	for (int32 J = 0; J < Humo.Num(); ++J)
+	{
+		if (HumoEdad[J] < 0.f)
+		{
+			continue;
+		}
+		HumoEdad[J] += Dt;
+		const float F = HumoEdad[J] / VIDA_S;
+		if (F >= 1.f)
+		{
+			HumoEdad[J] = -1.f;
+			Humo[J]->SetVisibility(false);
+			continue;
+		}
+		// el chorro se frena enseguida; despues la bocanada sube despacio, crece y se aclara
+		HumoVel[J] *= FMath::Exp(-2.6f * Dt);
+		Humo[J]->AddWorldOffset((HumoVel[J] + FVector(0.f, 0.f, 45.f)) * Dt);
+		Humo[J]->SetWorldScale3D(FVector((0.45f + 2.6f * FMath::Sqrt(HumoEdad[J])) * K));
+		if (HumoMat[J] != nullptr)
+		{
+			// recien salida va encendida por la llama; luego, gris claro
+			const float Calor = FMath::Clamp(1.f - HumoEdad[J] / 0.25f, 0.f, 1.f);
+			HumoMat[J]->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.78f + 6.f * Calor, 0.77f + 2.2f * Calor, 0.75f + 0.3f * Calor));
+			HumoMat[J]->SetScalarParameterValue(TEXT("Opacidad"), 0.62f * FMath::Pow(1.f - F, 1.6f));
+		}
 	}
 }

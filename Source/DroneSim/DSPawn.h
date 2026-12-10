@@ -70,6 +70,32 @@ public:
 	FVector4 RampaPuesta = FVector4(0, 0, 0, 0);
 	FVector RampaEn = FVector::ZeroVector;
 
+	UPROPERTY()
+	TObjectPtr<AActor> Efectos;
+
+	UPROPERTY()
+	TObjectPtr<class UStaticMeshComponent> Llama;
+
+	UPROPERTY()
+	TObjectPtr<class UStaticMeshComponent> CoheteSuelto;
+
+	UPROPERTY()
+	TObjectPtr<class UPointLightComponent> LuzLlama;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UStaticMeshComponent>> Humo;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UMaterialInstanceDynamic>> HumoMat;
+
+	TArray<float> HumoEdad;
+	TArray<FVector> HumoVel;
+	int32 HumoSiguiente = 0;
+	FVector ToberaAntes = FVector::ZeroVector, CoheteVel = FVector::ZeroVector;
+	bool bCoheteAntes = false;
+	bool bLlamaDePrueba = false;
+	float CoheteCayendoS = -1.f;
+
 	/** El dron elegido es de ala fija: sale de la pista. Y el rumbo de esa pista (grados, 0 = norte), para el modelo de vuelo. */
 	bool bEnPista = false;
 	double RumboPista = 0.0;
@@ -109,6 +135,8 @@ private:
 	void SituarCasa(bool bEnPista);
 	/** La rampa de lanzamiento (catapulta o cohete), que se queda en el punto de salida cuando el dron sale. */
 	void PonerRampa(const FDSMuestra& M);
+	/** La llama, el humo y la caida del cohete de arranque. */
+	void PonerCohete(const FDSMuestra& M, float Dt);
 	void CambiarEscenario();
 	double SueloBajo(const FVector& MundoCm) const;
 
