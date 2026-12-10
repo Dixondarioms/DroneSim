@@ -93,7 +93,7 @@
   "malla": "/Game/Drones/d_4e9673d4f3/SM_d_4e9673d4f3",
   "largo_m": 9.532,
   "ancho_m": 20.0,
-  "alto_m": 3.088
+  "alto_m": 3.082
  },
  {
   "clave": "d_9cd4a623a5",
@@ -345,7 +345,7 @@
   "malla": "/Game/Drones/d_705a70235c/SM_d_705a70235c",
   "largo_m": 8.15,
   "ancho_m": 6.311,
-  "alto_m": 2.619
+  "alto_m": 2.303
  },
  {
   "clave": "d_38b131a719",
@@ -403,9 +403,9 @@
   "autor": "hwerke",
   "licencia": "CC BY-NC-ND 4.0",
   "malla": "/Game/Drones/d_10f39225d3/SM_d_10f39225d3",
-  "largo_m": 2.2,
-  "ancho_m": 1.606,
-  "alto_m": 0.922
+  "largo_m": 1.902,
+  "ancho_m": 2.2,
+  "alto_m": 0.328
  },
  {
   "clave": "d_ffca525255",
@@ -512,8 +512,8 @@
   "licencia": "CC BY-NC-ND 4.0",
   "malla": "/Game/Drones/d_bfc7a02b26/SM_d_bfc7a02b26",
   "largo_m": 3.5,
-  "ancho_m": 2.726,
-  "alto_m": 1.661
+  "ancho_m": 3.018,
+  "alto_m": 0.67
  },
  {
   "clave": "d_10b7f80a14",

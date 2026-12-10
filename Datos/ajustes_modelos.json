@@ -41,7 +41,22 @@
   "giro": -90
  },
  "d_4e9673d4f3": {
-  "giro": 90
+  "giro": 90,
+  "limpiar": {
+   "material": [
+    "CartoonFFC600"
+   ],
+   "caja": [
+    [
+     -720,
+     -430,
+     440,
+     780,
+     -20,
+     400
+    ]
+   ]
+  }
  },
  "d_ffca525255": {
   "giro": 90
@@ -62,7 +77,17 @@
   "giro": 180
  },
  "d_bfc7a02b26": {
-  "giro": -90
+  "giro": -90,
+  "limpiar": {
+   "material": [
+    "launch_rail",
+    "launch rail"
+   ],
+   "nombre": [
+    "rato "
+   ],
+   "nivelar": true
+  }
  },
  "d_10b7f80a14": {
   "giro": 180
@@ -93,5 +118,19 @@
  "d_8d5fa8ab10": {
   "omitir": true,
   "nota": "X-47B: trae una pieza suelta fuera del avión"
+ },
+ "d_10f39225d3": {
+  "limpiar": {
+   "nombre": [
+    "launch rail",
+    "piston",
+    "valve"
+   ]
+  }
+ },
+ "d_705a70235c": {
+  "limpiar": {
+   "islas_bajo": 1.08
+  }
  }
 }

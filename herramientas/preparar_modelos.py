@@ -82,6 +82,8 @@ def main():
             continue
         tam = float(aj.get("tamano_m", tamano_de(m)))
         giro = float(aj.get("giro", 0.0))
+        # lo que no es del dron y viene en el archivo (rampa de lanzamiento, carro de despegue...): se quita
+        limpiar = json.dumps(aj.get("limpiar", {}), sort_keys=True)
         carpeta = os.path.join(RAIZ, "Saved", "Modelos", clave)
         salida = os.path.join(carpeta, "normalizado.glb")
         info = os.path.join(carpeta, "info.json")
@@ -90,10 +92,11 @@ def main():
         if os.path.exists(info):
             with open(info, encoding="utf-8") as f:
                 previo = json.load(f)
-        if hacer and (sys.argv[1:] or previo is None or previo.get("tamano_m") != tam or previo.get("giro") != giro):
+        if hacer and (sys.argv[1:] or previo is None or previo.get("tamano_m") != tam or previo.get("giro") != giro
+                      or previo.get("limpiar", "{}") != limpiar):
             os.makedirs(carpeta, exist_ok=True)
             r = subprocess.run([BLENDER, "-b", "--factory-startup", "-P", os.path.join(RAIZ, "herramientas", "normalizar_dron.py"),
-                                "--", os.path.join(RAIZ, m["archivo"]), salida, str(tam), str(giro)],
+                                "--", os.path.join(RAIZ, m["archivo"]), salida, str(tam), str(giro), limpiar],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
             ok = re.search(r"NORMALIZADO OK largo ([\d.]+) ancho ([\d.]+) alto ([\d.]+) tris (\d+)", r.stdout)
             if not ok or not os.path.exists(salida):
@@ -101,7 +104,7 @@ def main():
                 if os.path.exists(info):
                     os.remove(info)
                 continue
-            previo = {"tamano_m": tam, "giro": giro, "largo": float(ok.group(1)), "ancho": float(ok.group(2)),
+            previo = {"tamano_m": tam, "giro": giro, "limpiar": limpiar, "largo": float(ok.group(1)), "ancho": float(ok.group(2)),
                       "alto": float(ok.group(3)), "tris": int(ok.group(4))}
             with open(info, "w", encoding="utf-8") as f:
                 json.dump(previo, f)
