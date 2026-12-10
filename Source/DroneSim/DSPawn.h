@@ -96,6 +96,15 @@ public:
 	FVector ToberaAntes = FVector::ZeroVector, CoheteVel = FVector::ZeroVector;
 	bool bCoheteAntes = false;
 	bool bLlamaDePrueba = false;
+
+	UPROPERTY()
+	TObjectPtr<AActor> Carro;
+
+	UPROPERTY()
+	TArray<TObjectPtr<class UStaticMeshComponent>> PiezasCarro;
+
+	FVector CarroVel = FVector::ZeroVector, CarroAntes = FVector::ZeroVector;
+	FVector2D CarroPuesto = FVector2D::ZeroVector;
 	float CoheteCayendoS = -1.f;
 
 	/** El dron elegido es de ala fija: sale de la pista. Y el rumbo de esa pista (grados, 0 = norte), para el modelo de vuelo. */
@@ -139,6 +148,8 @@ private:
 	void PonerRampa(const FDSMuestra& M);
 	/** La llama, el humo y la caida del cohete de arranque. */
 	void PonerCohete(const FDSMuestra& M, float Dt);
+	/** El carro de despegue: rueda bajo el dron y se queda en la pista cuando este se va al aire. */
+	void PonerCarro(const FDSMuestra& M, float Dt);
 	void CambiarEscenario();
 	double SueloBajo(const FVector& MundoCm) const;
 

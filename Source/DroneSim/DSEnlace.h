@@ -31,6 +31,9 @@ struct FDSMuestra
 	double RampaAngulo = 0.0, RampaLargoM = 0.0, RampaAltoM = 0.0;
 	/** El cohete de arranque esta encendido. */
 	bool bCohete = false;
+	/** El carro de despegue: alto del suelo a la panza del dron (m; 0 = no usa carro) y si el dron sigue encima. */
+	double CarroAltoM = 0.0;
+	bool bEnCarro = false;
 	TArray<FDSMarca> Marcas;
 	double Hora = 10.0, Nubes = 0.2;
 };

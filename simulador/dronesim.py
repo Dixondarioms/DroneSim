@@ -650,6 +650,8 @@ class Simulador:
             "tipo": self.vehiculo_puesto[0],
             "rampa": [round(math.degrees(self.ala.rampa_angulo), 1), round(self.ala.rampa_largo, 2), round(self.ala.rampa_alto, 2)]
             if self.ala is not None and self.ala.av.lanzamiento in ("catapulta", "cohete") else [],
+            "carro": round(self.ala.av.alto_carro, 2) if self.ala is not None else 0.0,
+            "en_carro": bool(self.ala is not None and self.ala.av.sobre_carro),
             "cohete": bool(self.ala is not None and self.ala.cohete_encendido), "vel_aire": round(float(getattr(d, "V", vh)), 1),
             "v_obj": round(self.ala.v_obj, 1) if self.ala is not None else 0.0,
             "congelado": bool(self.congelado), "marcas": marcas, "hora": self.hora, "nubes": self.nubes,

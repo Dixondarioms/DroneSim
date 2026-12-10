@@ -56,6 +56,7 @@ class AlaFija:
         # "cohete" (rampa con cohete de arranque) o "mano"; sin tren (todo menos pista), aterriza de panza
         self.lanzamiento = lanzamiento if lanzamiento in LANZAMIENTOS else p["lanzamiento"]
         self.en_rampa = False
+        self.alto_carro = 0.0                # m del suelo a la panza mientras va sobre su carro de despegue
         self.p = p
         self.tipo = tipo
         self.b = max(0.4, float(envergadura))
@@ -141,7 +142,7 @@ class AlaFija:
             self._velocidad()
             self.pos += self.vel * dt
             if self.en_tierra:
-                self.pos[2] = -self.suelo
+                self.pos[2] = -self.suelo - (self.alto_carro if self.sobre_carro else 0.0)
         else:
             v = max(self.V, 1.0)
             n_aero = q * self.S * p["cl_max"] / peso
@@ -203,6 +204,7 @@ class VueloAla:
         self.rampa_angulo = math.radians(20.0 if cohete else 12.0)
         self.rampa_largo = max(2.5, 1.3 * largo) if cohete else max(3.0, min(9.0, 2.2 * av.b))
         self.rampa_alto = 0.5 + 0.12 * max(largo, av.b)             # del suelo al avión, al pie de la rampa
+        av.alto_carro = 0.3 + 0.08 * max(largo, av.b) if av.lanzamiento == "carro" else 0.0
         self.v_suelta = (1.4 if cohete else 1.25) * av.vs
         self.rampa_acel = min(35.0, max(20.0, self.v_suelta ** 2 / (2.0 * self.rampa_largo))) if cohete \
             else self.v_suelta ** 2 / (2.0 * self.rampa_largo)

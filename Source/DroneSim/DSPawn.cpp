@@ -672,6 +672,7 @@ void ADSPawn::Tick(float DeltaSeconds)
 	}
 	PonerRampa(M);
 	PonerCohete(M, DeltaSeconds);
+	PonerCarro(M, DeltaSeconds);
 	if (Campo != nullptr)
 	{
 		Campo->PonerCielo(M.Hora, M.Nubes);
@@ -968,5 +969,112 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 			// (aparece en un instante y se va deshaciendo; el ruido del material la deja en jirones)
 			HumoMat[J]->SetScalarParameterValue(TEXT("Opacidad"), 0.85f * FMath::Min(1.f, HumoEdad[J] / 0.08f) * FMath::Pow(1.f - F, 1.3f));
 		}
+	}
+}
+
+void ADSPawn::PonerCarro(const FDSMuestra& M, float Dt)
+{
+	// Un bastidor con tres ruedas (dos atras, una delante) a la medida del dron. Mientras el dron va encima, el
+	// carro lo sigue; cuando despega, sigue rodando solo y se frena.
+	const bool bHay = bEnPista && M.CarroAltoM > 0.05 && Drones.IsValidIndex(Elegido) && Dron != nullptr;
+	if (!bHay)
+	{
+		if (Carro != nullptr)
+		{
+			Carro->SetActorHiddenInGame(true);
+		}
+		return;
+	}
+	const FVector Med = Drones[Elegido].MedidasM * 100.0;
+	const float Alto = (float)M.CarroAltoM * 100.f;
+	const float Largo = (float)Med.X * 0.42f, Via = FMath::Clamp((float)Med.Y * 0.22f, 50.f, 260.f);
+	const float Rueda = FMath::Clamp(Alto * 0.42f, 18.f, 60.f);
+	if (Carro == nullptr)
+	{
+		Carro = GetWorld()->SpawnActor<AActor>();
+		USceneComponent* Raiz = NewObject<USceneComponent>(Carro, TEXT("Raiz"));
+		Carro->SetRootComponent(Raiz);
+		Raiz->RegisterComponent();
+		UStaticMesh* Cubo = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		UStaticMesh* Cilindro = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		UMaterialInstanceDynamic* Naranja = Base != nullptr ? UMaterialInstanceDynamic::Create(Base, Carro) : nullptr;
+		UMaterialInstanceDynamic* Goma = Base != nullptr ? UMaterialInstanceDynamic::Create(Base, Carro) : nullptr;
+		if (Naranja != nullptr && Goma != nullptr)
+		{
+			Naranja->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.75f, 0.24f, 0.03f));
+			Goma->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f));
+		}
+		// 0-2: largueros y travesano; 3-5: patas; 6-8: ruedas; 9-10: cunas donde apoya el dron
+		for (int32 I = 0; I < 11; ++I)
+		{
+			const bool bRueda = I >= 6 && I <= 8;
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Carro);
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetStaticMesh(bRueda ? Cilindro : Cubo);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			if (Naranja != nullptr)
+			{
+				C->SetMaterial(0, bRueda ? Goma : Naranja);
+			}
+			C->SetupAttachment(Raiz);
+			C->RegisterComponent();
+			PiezasCarro.Add(C);
+		}
+		CarroPuesto = FVector2D::ZeroVector;
+	}
+	Carro->SetActorHiddenInGame(false);
+	if (PiezasCarro.Num() < 11)
+	{
+		return;
+	}
+	if (!CarroPuesto.Equals(FVector2D(Largo, Alto), 0.5))
+	{
+		CarroPuesto = FVector2D(Largo, Alto);
+		const float Viga = FMath::Clamp(Alto * 0.09f, 5.f, 14.f);
+		const float ZBast = Rueda + Viga;                    // el bastidor, justo encima de las ruedas
+		const float X0 = -Largo * 0.5f, X1 = Largo * 0.5f;
+		for (int32 K = 0; K < 2; ++K)
+		{
+			const float Y = (K == 0 ? -1.f : 1.f) * Via * 0.5f;
+			PiezasCarro[K]->SetRelativeLocation(FVector(0.f, Y, ZBast));
+			PiezasCarro[K]->SetRelativeScale3D(FVector(Largo / 100.f, Viga / 100.f, Viga / 100.f));
+			// rueda trasera y su pata
+			PiezasCarro[6 + K]->SetRelativeLocationAndRotation(FVector(X0 * 0.8f, Y, Rueda * 0.5f), FRotator(0.f, 0.f, 90.f));
+			PiezasCarro[6 + K]->SetRelativeScale3D(FVector(Rueda / 100.f, Rueda / 100.f, Rueda * 0.35f / 100.f));
+			PiezasCarro[3 + K]->SetRelativeLocation(FVector(X0 * 0.8f, Y, (ZBast + Rueda * 0.5f) * 0.5f));
+			PiezasCarro[3 + K]->SetRelativeScale3D(FVector(Viga / 100.f, Viga / 100.f, (ZBast - Rueda * 0.5f) / 100.f));
+			// cuna: del bastidor a la panza
+			const float XC = K == 0 ? X0 * 0.55f : X1 * 0.55f;
+			PiezasCarro[9 + K]->SetRelativeLocation(FVector(XC, 0.f, (ZBast + Alto) * 0.5f));
+			PiezasCarro[9 + K]->SetRelativeScale3D(FVector(Viga / 100.f, Via / 100.f, FMath::Max(Alto - ZBast, 2.f) / 100.f));
+		}
+		PiezasCarro[2]->SetRelativeLocation(FVector(X1 * 0.9f, 0.f, ZBast));
+		PiezasCarro[2]->SetRelativeScale3D(FVector(Viga / 100.f, Via / 100.f, Viga / 100.f));
+		// rueda de morro y su pata
+		PiezasCarro[8]->SetRelativeLocationAndRotation(FVector(X1 * 0.9f, 0.f, Rueda * 0.5f), FRotator(0.f, 0.f, 90.f));
+		PiezasCarro[8]->SetRelativeScale3D(FVector(Rueda / 100.f, Rueda / 100.f, Rueda * 0.35f / 100.f));
+		PiezasCarro[5]->SetRelativeLocation(FVector(X1 * 0.9f, 0.f, (ZBast + Rueda * 0.5f) * 0.5f));
+		PiezasCarro[5]->SetRelativeScale3D(FVector(Viga / 100.f, Viga / 100.f, (ZBast - Rueda * 0.5f) / 100.f));
+	}
+	if (M.bEnCarro)
+	{
+		// bajo el dron, sobre el suelo
+		const FVector P = Dron->GetActorLocation() - FVector(0.f, 0.f, Alto);
+		if (Dt > 1e-4f && !CarroAntes.IsZero())
+		{
+			CarroVel = (P - CarroAntes) / Dt;
+			CarroVel.Z = 0.f;
+		}
+		CarroAntes = P;
+		Carro->SetActorLocationAndRotation(P, FRotator(0.f, Dron->GetActorRotation().Yaw, 0.f));
+	}
+	else if (!CarroVel.IsNearlyZero(5.0))
+	{
+		// suelto: sigue rodando y frena (4 m/s2)
+		const double V = CarroVel.Size();
+		CarroVel *= FMath::Max(0.0, V - 400.0 * Dt) / V;
+		Carro->AddActorWorldOffset(CarroVel * Dt);
+		CarroAntes = FVector::ZeroVector;
 	}
 }

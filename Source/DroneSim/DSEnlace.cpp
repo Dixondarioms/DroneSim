@@ -99,6 +99,8 @@ bool FDSEnlace::Interpretar(const FString& Json, FDSMuestra& M)
 	M.VelAire = Numero(O, TEXT("vel_aire"), 0.0);
 	M.VObj = Numero(O, TEXT("v_obj"), 0.0);
 	O->TryGetBoolField(TEXT("cohete"), M.bCohete);
+	O->TryGetBoolField(TEXT("en_carro"), M.bEnCarro);
+	M.CarroAltoM = Numero(O, TEXT("carro"), 0.0);
 	const TArray<TSharedPtr<FJsonValue>>* Rampa = nullptr;
 	if (O->TryGetArrayField(TEXT("rampa"), Rampa) && Rampa->Num() >= 3)
 	{
