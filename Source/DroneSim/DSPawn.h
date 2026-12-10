@@ -89,6 +89,8 @@ public:
 	TArray<TObjectPtr<class UMaterialInstanceDynamic>> HumoMat;
 
 	TArray<float> HumoEdad;
+	TArray<float> HumoTam, HumoVida;
+	TArray<FRotator> HumoGiro;
 	TArray<FVector> HumoVel;
 	int32 HumoSiguiente = 0;
 	FVector ToberaAntes = FVector::ZeroVector, CoheteVel = FVector::ZeroVector;

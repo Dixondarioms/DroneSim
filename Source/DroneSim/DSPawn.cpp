@@ -780,8 +780,8 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 	// El cohete de arranque: una llama (con su luz) en la cola del dron mientras esta encendido, bocanadas de humo
 	// que se quedan atras, crecen y se deshacen, y el cohete vacio que cae al desprenderse. Todo con esferas y un
 	// cilindro de /Engine/BasicShapes y el material /Game/Efectos/M_Humo (herramientas/efectos/material_humo.py).
-	static const int32 BOCANADAS = 110;
-	static const float VIDA_S = 9.f;
+	static const int32 BOCANADAS = 280;
+	static const float VIDA_S = 11.f;
 	// (se arma en cuanto se elige un dron con cohete, no al encenderlo: asi el material ya esta compilado)
 	const bool bConCohete = bEnPista && Drones.IsValidIndex(Elegido) && Drones[Elegido].Lanzamiento == TEXT("cohete");
 	if (Dron == nullptr || (!M.bCohete && !bConCohete && Efectos == nullptr))
@@ -816,7 +816,10 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 		if (Fuego != nullptr)
 		{
 			Fuego->SetVectorParameterValue(TEXT("Color"), FLinearColor(40.f, 14.f, 2.5f));
-			Fuego->SetScalarParameterValue(TEXT("Opacidad"), 0.95f);
+			Fuego->SetScalarParameterValue(TEXT("Opacidad"), 1.6f);
+			Fuego->SetScalarParameterValue(TEXT("Sombra"), 1.f);
+			Fuego->SetScalarParameterValue(TEXT("Bulto"), 0.25f);
+			Fuego->SetScalarParameterValue(TEXT("Frecuencia"), 2.2f);
 		}
 		Llama = Pieza(Esfera, Fuego);
 		CoheteSuelto = Pieza(Cilindro, nullptr);
@@ -835,6 +838,9 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 			HumoMat.Add(Mid);
 			HumoEdad.Add(-1.f);
 			HumoVel.Add(FVector::ZeroVector);
+			HumoTam.Add(1.f);
+			HumoVida.Add(VIDA_S);
+			HumoGiro.Add(FRotator::ZeroRotator);
 		}
 		// una llama y una bocanada diminutas a la vista, para que el motor compile ya su material
 		Llama->SetWorldScale3D(FVector(0.002f));
@@ -861,15 +867,24 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 		LuzLlama->SetIntensity(90000.f * K * Tiembla);
 		// humo: varias bocanadas por cuadro, repartidas entre donde estaba la tobera y donde esta
 		const FVector Desde = bCoheteAntes ? ToberaAntes : Tobera;
-		const int32 N = FMath::Clamp(FMath::CeilToInt(FVector::Dist(Desde, Tobera) / (55.f * K)), 2, 10);
+		const int32 N = FMath::Clamp(FMath::CeilToInt(FVector::Dist(Desde, Tobera) / (28.f * K)), 3, 22);
 		for (int32 I = 0; I < N; ++I)
 		{
 			const int32 J = HumoSiguiente;
 			HumoSiguiente = (HumoSiguiente + 1) % Humo.Num();
 			HumoEdad[J] = 0.f;
-			HumoVel[J] = -Adelante * FMath::FRandRange(500.f, 1100.f) + FMath::VRand() * 160.f;
-			Humo[J]->SetWorldLocation(FMath::Lerp(Desde, Tobera, (I + FMath::FRand()) / N) + FMath::VRand() * 18.f * K);
+			// cada bocanada es distinta: tamano, duracion, giro y dibujo del ruido
+			HumoTam[J] = FMath::FRandRange(0.65f, 1.45f);
+			HumoVida[J] = VIDA_S * FMath::FRandRange(0.6f, 1.f);
+			HumoGiro[J] = FRotator(FMath::FRandRange(-25.f, 25.f), FMath::FRandRange(-25.f, 25.f), FMath::FRandRange(-25.f, 25.f));
+			HumoVel[J] = -Adelante * FMath::FRandRange(500.f, 1500.f) + FMath::VRand() * 260.f;
+			Humo[J]->SetWorldLocationAndRotation(FMath::Lerp(Desde, Tobera, (I + FMath::FRand()) / N) + FMath::VRand() * 22.f * K, FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f));
 			Humo[J]->SetVisibility(true);
+			if (HumoMat[J] != nullptr)
+			{
+				HumoMat[J]->SetVectorParameterValue(TEXT("Semilla"), FLinearColor(FMath::FRandRange(0.f, 40.f), FMath::FRandRange(0.f, 40.f), FMath::FRandRange(0.f, 40.f)));
+				HumoMat[J]->SetScalarParameterValue(TEXT("Frecuencia"), FMath::FRandRange(1.0f, 1.7f));
+			}
 		}
 	}
 	else
@@ -916,6 +931,7 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 		}
 		CoheteSuelto->SetWorldLocation(P);
 	}
+	const float PisoHumo = DSCasa::T().GetLocation().Z;
 	for (int32 J = 0; J < Humo.Num(); ++J)
 	{
 		if (HumoEdad[J] < 0.f)
@@ -923,23 +939,34 @@ void ADSPawn::PonerCohete(const FDSMuestra& M, float Dt)
 			continue;
 		}
 		HumoEdad[J] += Dt;
-		const float F = HumoEdad[J] / VIDA_S;
+		const float F = HumoEdad[J] / HumoVida[J];
 		if (F >= 1.f)
 		{
 			HumoEdad[J] = -1.f;
 			Humo[J]->SetVisibility(false);
 			continue;
 		}
-		// el chorro se frena enseguida; despues la bocanada sube despacio, crece y se aclara
-		HumoVel[J] *= FMath::Exp(-2.6f * Dt);
-		Humo[J]->AddWorldOffset((HumoVel[J] + FVector(0.f, 0.f, 45.f)) * Dt);
-		Humo[J]->SetWorldScale3D(FVector((0.45f + 2.6f * FMath::Sqrt(HumoEdad[J])) * K));
+		// el chorro se frena enseguida; despues la bocanada sube despacio, se la lleva la brisa, crece y se aclara
+		HumoVel[J] *= FMath::Exp(-2.4f * Dt);
+		const float Radio = (0.35f + 1.55f * FMath::Sqrt(HumoEdad[J])) * HumoTam[J] * K * 50.f;
+		FVector P = Humo[J]->GetComponentLocation() + (HumoVel[J] + FVector(35.f, 20.f, 30.f + 25.f * HumoTam[J])) * Dt;
+		if (P.Z < PisoHumo + Radio * 0.45f)
+		{
+			// el chorro pega contra el suelo: no lo atraviesa, se abre hacia los lados
+			P.Z = PisoHumo + Radio * 0.45f;
+			HumoVel[J].Z = FMath::Max(HumoVel[J].Z, 0.f);
+		}
+		Humo[J]->SetWorldLocation(P);
+		Humo[J]->AddWorldRotation(HumoGiro[J] * Dt);
+		Humo[J]->SetWorldScale3D(FVector(Radio / 50.f));
 		if (HumoMat[J] != nullptr)
 		{
-			// recien salida va encendida por la llama; luego, gris claro
-			const float Calor = FMath::Clamp(1.f - HumoEdad[J] / 0.25f, 0.f, 1.f);
-			HumoMat[J]->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.78f + 6.f * Calor, 0.77f + 2.2f * Calor, 0.75f + 0.3f * Calor));
-			HumoMat[J]->SetScalarParameterValue(TEXT("Opacidad"), 0.62f * FMath::Pow(1.f - F, 1.6f));
+			// recien salida va encendida por la llama; luego blanco sucio, mas gris cuanto mas vieja
+			const float Calor = FMath::Clamp(1.f - HumoEdad[J] / 0.22f, 0.f, 1.f);
+			const float Gris = FMath::Lerp(0.95f, 0.72f, F);
+			HumoMat[J]->SetVectorParameterValue(TEXT("Color"), FLinearColor(Gris + 7.f * Calor, Gris * 0.99f + 2.6f * Calor, Gris * 0.97f + 0.4f * Calor));
+			// (aparece en un instante y se va deshaciendo; el ruido del material la deja en jirones)
+			HumoMat[J]->SetScalarParameterValue(TEXT("Opacidad"), 0.85f * FMath::Min(1.f, HumoEdad[J] / 0.08f) * FMath::Pow(1.f - F, 1.3f));
 		}
 	}
 }
