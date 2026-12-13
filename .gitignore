@@ -10,3 +10,9 @@ __pycache__/
 # todo el contenido de Unreal queda fuera: los drones se regeneran con herramientas/ y el escenario de la
 # Base Sucre lleva fotos que no se pueden publicar
 Content/
+# Godot: la cache de importacion del proyecto
+godot/.godot/
+# el edificio de la DIDA lleva vegetacion de Fab (no se puede redistribuir): se genera con herramientas/recortar_dida.py
+godot/edificios/
+# La Carlota se genera desde escenarios-3d-venezuela con herramientas/preparar_lacarlota.py
+godot/escenarios/

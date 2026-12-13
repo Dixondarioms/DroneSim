@@ -1,1 +1,4 @@
 *.glb filter=lfs diff=lfs merge=lfs -text
+godot/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+godot/**/*.png filter=lfs diff=lfs merge=lfs -text
+godot/**/*.ico filter=lfs diff=lfs merge=lfs -text
